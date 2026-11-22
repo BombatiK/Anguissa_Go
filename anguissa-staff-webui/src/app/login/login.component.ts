@@ -39,8 +39,14 @@ export class LoginComponent {
     this.authService.login(username, password).subscribe({
       next: (userProfile) => {
         this.isLoading = false;
+        console.log('Profil reçu du backend :', userProfile);
+        console.log('Rôles reçus :', userProfile.roles);
+
         // Redirection selon le rôle issu de la base de données
-        if (userProfile.role === 'ADMIN') {
+        // if (userProfile.roles.some((role) => role.name === 'ROLE_ADMIN')) {
+        const isAdmin = userProfile.roles?.some((role: any) => role.name === 'ROLE_ADMIN');
+
+    if (isAdmin) {
           this.router.navigate(['/admin/dashboard']);
         } else {
           this.router.navigate(['/staff/dashboard']);

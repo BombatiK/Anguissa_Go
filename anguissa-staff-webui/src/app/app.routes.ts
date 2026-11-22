@@ -4,20 +4,25 @@ import { authGuard } from './authorization/auth.guard';
 
 export const routes: Routes = [
   { path: '', redirectTo: '/login', pathMatch: 'full' },
-  { path: '**', redirectTo: 'login' },
   { path: 'login', component: LoginComponent },
 // Route réservée aux Administrateurs
   { 
     path: 'admin/dashboard', 
-    loadComponent: () => import('./admin-dashboard/admin-dashboard.component').then(m => m.AdminDashboardComponent),
+    loadComponent: () => import('./dashboard/admin-dashboard/admin-dashboard.component').then(m => m.AdminDashboardComponent),
     canActivate: [authGuard],
-    data: { role: 'ADMIN' }
+    data: { role: 'ROLE_ADMIN' }
   },
-
+{ 
+    path: 'register', 
+    loadComponent: () => import('./register/register.component').then(m => m.RegisterComponent),
+    canActivate: [authGuard],
+    data: { role: 'ROLE_ADMIN' }
+  },
   // Route pour les Employés (et accessible aux admins si besoin)
   { 
     path: 'staff/dashboard', 
-    loadComponent: () => import('./staff-dashboard/staff-dashboard.component').then(m => m.StaffDashboardComponent),
+    loadComponent: () => import('./dashboard/staff-dashboard/staff-dashboard.component').then(m => m.StaffDashboardComponent),
     canActivate: [authGuard]
   },
+  { path: '**', redirectTo: 'login' }
 ];

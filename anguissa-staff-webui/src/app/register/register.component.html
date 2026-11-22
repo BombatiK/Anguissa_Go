@@ -1,0 +1,98 @@
+<!-- Fond sombre semi-transparent : cliquer dessus ferme la popup -->
+<div class="modal-overlay" (click)="onClose()">
+  
+  <!-- stopPropagation empêche la fermeture quand on clique à l'intérieur du formulaire -->
+  <div class="modal-card" (click)="$event.stopPropagation()">
+    
+    <!-- Bouton fermer (X) -->
+    <button type="button" class="btn-close-modal" (click)="onClose()" title="Fermer">×</button>
+
+    <!-- En-tête avec Logo Anguissa Go -->
+    <div class="logo-wrapper">
+      <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="app-logo">
+      <h1 class="app-title">Nouveau Membre</h1>
+      <p class="app-subtitle">Création d'un accès Staff ou Admin</p>
+    </div>
+
+    <!-- Messages d'alerte -->
+    <div *ngIf="errorMessage" class="alert-error">
+      <span>{{ errorMessage }}</span>
+    </div>
+    <div *ngIf="successMessage" class="alert-success">
+      <span>{{ successMessage }}</span>
+    </div>
+
+    <!-- Formulaire d'Inscription -->
+    <form [formGroup]="registerForm" (ngSubmit)="onSubmit()" class="login-form">
+      
+      <div class="form-group">
+        <label for="username">Nom d'utilisateur</label>
+        <div class="input-wrapper">
+          <input 
+            type="text" 
+            id="username" 
+            formControlName="username" 
+            placeholder="Entrez l'identifiant"
+            [class.invalid]="registerForm.get('username')?.touched && registerForm.get('username')?.invalid"
+          />
+        </div>
+        <small class="error-text" *ngIf="registerForm.get('username')?.touched && registerForm.get('username')?.hasError('required')">
+          L'identifiant est requis.
+        </small>
+      </div>
+
+      <div class="form-group">
+        <label for="email">Adresse Email</label>
+        <div class="input-wrapper">
+          <input 
+            type="email" 
+            id="email" 
+            formControlName="email" 
+            placeholder="exemple@anguissago.com"
+            [class.invalid]="registerForm.get('email')?.touched && registerForm.get('email')?.invalid"
+          />
+        </div>
+        <small class="error-text" *ngIf="registerForm.get('email')?.touched && registerForm.get('email')?.hasError('email')">
+          Format d'email invalide.
+        </small>
+      </div>
+
+      <div class="form-group">
+        <label for="password">Mot de passe</label>
+        <div class="input-wrapper">
+          <input 
+            type="password" 
+            id="password" 
+            formControlName="password" 
+            placeholder="••••••••"
+            [class.invalid]="registerForm.get('password')?.touched && registerForm.get('password')?.invalid"
+          />
+        </div>
+        <small class="error-text" *ngIf="registerForm.get('password')?.touched && registerForm.get('password')?.hasError('required')">
+          Le mot de passe est requis (4 caractères min).
+        </small>
+      </div>
+
+      <div class="form-group">
+        <label for="role">Rôle initial</label>
+        <div class="input-wrapper">
+          <select id="role" formControlName="role" class="form-select">
+            <option value="staff">Staff / Agent</option>
+            <option value="admin">Administrateur</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" (click)="onClose()" [disabled]="isLoading">
+          Annuler
+        </button>
+        <button type="submit" class="btn-submit" [disabled]="isLoading">
+          <span *ngIf="!isLoading">Créer le compte</span>
+          <span *ngIf="isLoading">Création...</span>
+        </button>
+      </div>
+
+    </form>
+  </div>
+</div>

@@ -1,0 +1,336 @@
+<div class="dashboard-container">
+  <header class="dashboard-header">
+    <div>
+      <h1>Anguissa Staff — Gestion Clients & Abonnements</h1>
+      <p class="subtitle">Suivi des informations clients, adresse MAC, profil d'offre et états d'abonnement (cycle 30 jours)</p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="ouvrirNouveauClient()">+ Nouveau Client</button>
+  </header>
+
+  <section class="legende-bar">
+    <span class="legende-item"><span class="badge-dot dot-vert"></span> Vert : Actif (&lt; 50% écoulé, &gt; 3 j restants)</span>
+    <span class="legende-item"><span class="badge-dot dot-orange"></span> Orange : ≥ 50% écoulé (sur 30 j)</span>
+    <span class="legende-item"><span class="badge-dot dot-rouge-clair"></span> Rouge clair : ≤ 3 jours restants</span>
+    <span class="legende-item"><span class="badge-dot dot-rouge-vif"></span> Rouge vif : Expiré / Inactif</span>
+    <span class="legende-item"><span class="badge-dot dot-gris"></span> Gris : Suspendu MikroTik</span>
+  </section>
+
+  <section class="toolbar">
+    <input
+      type="text"
+      class="search-input"
+      [(ngModel)]="searchQuery"
+      (ngModelChange)="appliquerFiltres()"
+      placeholder="Rechercher par nom, prénom, téléphone, MAC, profil, email ou GPS..."
+    />
+    <div class="filter-buttons">
+      <button type="button" [class.active]="filtreStatut === 'TOUS'" (click)="filtreStatut = 'TOUS'; appliquerFiltres()">Tous</button>
+      <button type="button" [class.active]="filtreStatut === 'ACTIFS'" (click)="filtreStatut = 'ACTIFS'; appliquerFiltres()">Actifs</button>
+      <button type="button" [class.active]="filtreStatut === 'EXPIRES'" (click)="filtreStatut = 'EXPIRES'; appliquerFiltres()">Expirés</button>
+    </div>
+  </section>
+
+  <div *ngIf="errorMessage" class="alert-error">{{ errorMessage }}</div>
+  <div *ngIf="loading" class="loading-state">Chargement des données...</div>
+
+  <div class="table-wrapper" *ngIf="!loading">
+    <table class="clients-table">
+      <thead>
+        <tr>
+          <th class="col-index">#</th>
+          <th>Client</th>
+          <th>Contact</th>
+          <th>MAC</th>
+          <th>GPS</th>
+          <th>Profil Offre</th>
+          <th>Date Activation</th>
+          <th>Date Expiration</th>
+          <th>Signal</th>
+          <th>État</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <ng-container *ngFor="let client of filteredClients; let i = index">
+          <ng-container *ngIf="getStatutAbonnement(client) as statut">
+            <tr [ngClass]="getRowClass(client)">
+              <td class="col-index">
+                <span class="row-index">{{ i + 1 }}</span>
+              </td>
+
+              <td>
+                <strong>{{ client.nom }}</strong>
+              </td>
+
+              <td>
+                <div>{{ client.telephone }}</div>
+                <div *ngIf="client.email"><small>{{ client.email }}</small></div>
+              </td>
+
+              <td>
+                <code>{{ client.macAdresse || '—' }}</code>
+              </td>
+
+              <td>
+                {{ client.positionGps || '—' }}
+              </td>
+
+              <td>
+                <ng-container *ngIf="statut.dernierAbonnement as abo; else noProfil">
+                  <strong>{{ abo.profilOffre || '—' }}</strong>
+                  <div><small>({{ client.abonnements?.length || 0 }} abo)</small></div>
+                </ng-container>
+                <ng-template #noProfil>—</ng-template>
+              </td>
+
+              <td>
+                <ng-container *ngIf="statut.dernierAbonnement?.activation as act; else noAct">
+                  {{ act | date:'dd/MM/yyyy HH:mm' }}
+                </ng-container>
+                <ng-template #noAct>—</ng-template>
+              </td>
+
+              <td>
+                <ng-container *ngIf="statut.dernierAbonnement?.expiration as exp; else noExp">
+                  {{ exp | date:'dd/MM/yyyy HH:mm' }}
+                  <div *ngIf="statut.pourcentageEcoule !== null">
+                    <small>({{ statut.pourcentageEcoule }}% écoulé)</small>
+                  </div>
+                </ng-container>
+                <ng-template #noExp>—</ng-template>
+              </td>
+
+              <td>
+                <ng-container *ngIf="statut.dernierAbonnement?.puissanceSignal !== null && statut.dernierAbonnement?.puissanceSignal !== undefined; else noSignal">
+                  {{ statut.dernierAbonnement?.puissanceSignal }} dBm
+                </ng-container>
+                <ng-template #noSignal>—</ng-template>
+              </td>
+
+              <td>
+                <span class="status-pill">{{ isClientSuspendu(client) ? 'Suspendu' : statut.libelle }}</span>
+              </td>
+
+              <td class="actions-cell">
+                <ng-container *ngIf="getDernierAbonnement(client) as dernier; else sansAboActions">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-secondary"
+                    [disabled]="isClientSuspendu(client)"
+                    (click)="ouvrirEditionAbonnement(client, dernier)"
+                  >
+                    Update
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-renew"
+                    [disabled]="isClientSuspendu(client) || renewingAboId === dernier.id"
+                    (click)="renouvelerPlus30Jours(client, dernier)"
+                  >
+                    {{ renewingAboId === dernier.id ? '...' : 'Renew' }}
+                  </button>
+                </ng-container>
+
+                <ng-template #sansAboActions>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-secondary"
+                    [disabled]="isClientSuspendu(client)"
+                    (click)="ouvrirNouvelAbonnement(client)"
+                  >
+                    Update
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-renew"
+                    [disabled]="isClientSuspendu(client)"
+                    (click)="ouvrirNouvelAbonnement(client)"
+                  >
+                    Renew
+                  </button>
+                </ng-template>
+
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  [ngClass]="isClientSuspendu(client) ? 'btn-activate' : 'btn-suspend'"
+                  [disabled]="disablingClientId === client.id"
+                  (click)="basculerSuspensionClient(client)"
+                >
+                  {{
+                    disablingClientId === client.id
+                      ? '...'
+                      : (isClientSuspendu(client) ? 'Activer' : 'Désactiver')
+                  }}
+                </button>
+              </td>
+            </tr>
+          </ng-container>
+
+          <tr *ngIf="expandedClientId === client.id && !isClientSuspendu(client)" class="historique-row">
+            <td colspan="11">
+              <div class="historique-panel">
+                <div class="historique-header">
+                  <div>
+                    <strong>Historique complet des abonnements — {{ client.nom }} {{ client.prenom }}</strong>
+                    <span class="historique-count">({{ getAbonnementsTries(client).length }} abonnement(s))</span>
+                  </div>
+                  <div class="historique-actions-top">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-secondary"
+                      (click)="chargerHistoriqueClient(client, true)"
+                    >
+                      Actualiser
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-abo"
+                      (click)="ouvrirNouvelAbonnement(client)"
+                    >
+                      + Ajouter un abonnement
+                    </button>
+                  </div>
+                </div>
+
+                <div *ngIf="loadingHistoriqueClientId === client.id" class="historique-loading">
+                  Chargement de l'historique...
+                </div>
+
+                <table
+                  *ngIf="loadingHistoriqueClientId !== client.id && getAbonnementsTries(client).length > 0"
+                  class="historique-table"
+                >
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Profil Offre</th>
+                      <th>Date Création</th>
+                      <th>Date Activation</th>
+                      <th>Date Expiration</th>
+                      <th>Signal</th>
+                      <th>Commentaire</th>
+                      <th>État</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let abo of getAbonnementsTries(client); let j = index">
+                      <td>{{ j + 1 }}</td>
+                      <td><strong>{{ abo.profilOffre || '—' }}</strong></td>
+                      <td>{{ abo.dateCreation ? (abo.dateCreation | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                      <td>{{ abo.activation ? (abo.activation | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                      <td>{{ abo.expiration ? (abo.expiration | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                      <td>
+                        {{ abo.puissanceSignal !== null && abo.puissanceSignal !== undefined ? (abo.puissanceSignal + ' dBm') : '—' }}
+                      </td>
+                      <td>{{ abo.commentaire || '—' }}</td>
+                      <td>
+                        <span class="status-pill" [ngClass]="getStatutBadgeClass(abo)">
+                          {{ getStatutPourAbonnement(abo).libelle }}
+                        </span>
+                      </td>
+                      <td class="actions-cell">
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-secondary"
+                          [disabled]="isClientSuspendu(client)"
+                          (click)="ouvrirEditionAbonnement(client, abo)"
+                        >
+                          Modifier
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-danger"
+                          [disabled]="isClientSuspendu(client)"
+                          (click)="supprimerAbonnement(client, abo.id)"
+                        >
+                          Suppr.
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div
+                  *ngIf="loadingHistoriqueClientId !== client.id && getAbonnementsTries(client).length === 0"
+                  class="historique-empty"
+                >
+                  Aucun abonnement enregistré pour ce client.
+                </div>
+              </div>
+            </td>
+          </tr>
+        </ng-container>
+
+        <tr *ngIf="filteredClients.length === 0">
+          <td colspan="11" class="empty-row">Aucun client trouvé.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="modal-backdrop" *ngIf="showClientModal">
+    <div class="modal-card">
+      <h2>{{ editingClientId ? 'Modifier le client' : 'Nouveau client' }}</h2>
+      <form (ngSubmit)="sauvegarderClient()">
+        <label>Nom *
+          <input type="text" [(ngModel)]="clientForm.nom" name="nom" required />
+        </label>
+        <label>Prénom *
+          <input type="text" [(ngModel)]="clientForm.prenom" name="prenom" required />
+        </label>
+        <label>Téléphone *
+          <input type="text" [(ngModel)]="clientForm.telephone" name="telephone" required />
+        </label>
+        <label>Adresse MAC
+          <input type="text" maxlength="30" [(ngModel)]="clientForm.macAdresse" name="macAdresse" placeholder="ex: 14:AD:CA:B9:9C:00" />
+        </label>
+        <label>Email
+          <input type="email" [(ngModel)]="clientForm.email" name="email" />
+        </label>
+        <label>Position GPS
+          <input type="text" [(ngModel)]="clientForm.positionGps" name="positionGps" placeholder="ex: 3.8480, 11.5021" />
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" (click)="showClientModal = false">Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" *ngIf="showAboModal">
+    <div class="modal-card">
+      <h2>
+        {{ editingAboId ? 'Modifier abonnement' : 'Nouvel abonnement' }}
+        <span *ngIf="selectedClientForAbo">— {{ selectedClientForAbo.prenom }} {{ selectedClientForAbo.nom }}</span>
+      </h2>
+      <form (ngSubmit)="sauvegarderAbonnement()">
+        <label>Profil / Offre
+          <input type="text" maxlength="60" [(ngModel)]="aboForm.profilOffre" name="profilOffre" placeholder="ex: Starter, Medium, Large" />
+        </label>
+        <label>Date d'activation
+          <input type="datetime-local" [(ngModel)]="aboForm.activation" name="activation" />
+        </label>
+        <label>Date d'expiration
+          <input type="datetime-local" [(ngModel)]="aboForm.expiration" name="expiration" />
+        </label>
+        <label>Puissance signal (dBm)
+          <input type="number" step="0.01" [(ngModel)]="aboForm.puissanceSignal" name="puissanceSignal" placeholder="ex: -19.50" />
+        </label>
+        <label>Commentaire
+          <input type="text" maxlength="180" [(ngModel)]="aboForm.commentaire" name="commentaire" />
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" (click)="showAboModal = false">Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

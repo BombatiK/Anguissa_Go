@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { StaffDashboardComponent } from './staff-dashboard/staff-dashboard.component';
+import { StaffDashboardComponent } from './dashboard/staff-dashboard/staff-dashboard.component';
 import { LoginComponent } from './login/login.component';
 
 @Component({

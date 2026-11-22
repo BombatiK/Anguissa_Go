@@ -1,0 +1,21 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        
+        {
+            "type": "pwa-chrome",
+            "request": "launch",
+            "name": "Angular: anguissa-staff-webui",
+            "preLaunchTask": "Angular: serve webui",
+            "url": "http://localhost:4200",
+            "webRoot": "${workspaceFolder}/anguissa-staff-webui"
+        },
+        {
+            "type": "java",
+            "name": "Spring Boot: anguissa-staff-api",
+            "request": "launch",
+            "mainClass": "com.anguissago.staffapi.AnguissaStaffApiApplication",
+            "projectName": "anguissa-staff-api"
+        }
+    ]
+}

@@ -1,6 +1,8 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { AuthService } from '../../services/auth.service';
+import { Router } from '@angular/router';
 
 interface Client {
   id: number;
@@ -28,11 +30,18 @@ export class StaffDashboardComponent implements OnInit {
   clients: Client[] = [
     { id: 1, username: 'client_jean', fullName: 'Jean Dupont', phone: '+237690000001', plan: 'Anguissa 30J', expireDate: '2026-11-15', status: 'actif' },
     { id: 2, username: 'client_marie', fullName: 'Marie Claire', phone: '+237670000002', plan: 'Anguissa 7J', expireDate: '2026-10-20', status: 'actif' },
-    { id: 3, username: 'client_paul', fullName: 'Paul Biya Jr', phone: '+237650000003', plan: 'Anguissa 30J', expireDate: '2026-09-10', status: 'expiré' }
+    { id: 3, username: 'client_paul', fullName: 'Paul Yaya Jr', phone: '+237650000003', plan: 'Anguissa 30J', expireDate: '2026-09-10', status: 'expiré' }
   ];
+  private authService = inject(AuthService);
+    private router = inject(Router);
 
   ngOnInit(): void {
     // Ici, vous ferez l'appel HTTP vers votre backend Spring Boot pour récupérer les clients
+  }
+
+  onLogout(): void {
+    this.authService.logout();
+    this.router.navigate(['/login']);
   }
 
   get filteredClients() {

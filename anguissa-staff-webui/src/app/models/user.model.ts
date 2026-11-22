@@ -1,9 +1,15 @@
-export type UserRole = 'ADMIN' | 'EMPLOYEE';
+export type UserRole = 'ROLE_ADMIN' | 'ROLE_USER' |'ROLE_MODERATOR' | 'ROLE_STAFF' | 'ROLE_SUPERADMIN';
+
+export interface UserRoleAssignment {
+  id: number;
+  name: UserRole;
+}
 
 export interface UserProfile {
-  id: string;
+  id: number;
   username: string;
   email: string;
-  role: UserRole;
+  roles: UserRoleAssignment[];
   token: string;
 }
+    

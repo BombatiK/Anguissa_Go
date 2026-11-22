@@ -26,46 +26,46 @@ $border-color: #e9ecef;
   align-items: center;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 
- .navbar-brand {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-
-  .logo-link {
-    cursor: pointer;
+  .navbar-brand {
     display: flex;
     align-items: center;
-    transition: transform 0.2s ease, filter 0.2s ease;
+    gap: 16px;
 
-    &:hover {
-      transform: scale(1.05);
-      filter: brightness(1.1);
-    }
-  }
+    .logo-link {
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      transition: transform 0.2s ease, filter 0.2s ease;
 
-  .nav-logo {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    object-fit: cover;
-    border: 2px solid $accent-orange;
-  }
-
-  .brand-text {
-    h2 {
-      margin: 0;
-      font-size: 1.2rem;
-      font-weight: 700;
-      color: #fff;
+      &:hover {
+        transform: scale(1.05);
+        filter: brightness(1.1);
+      }
     }
 
-    .role-badge {
-      font-size: 0.75rem;
-      color: $accent-gold;
-      font-weight: 600;
+    .nav-logo {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid $accent-orange;
+    }
+
+    .brand-text {
+      h2 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: #fff;
+      }
+
+      .role-badge {
+        font-size: 0.75rem;
+        color: $accent-gold;
+        font-weight: 600;
+      }
     }
   }
-}
 
   .navbar-user {
     display: flex;
@@ -131,6 +131,7 @@ $border-color: #e9ecef;
       margin: 0 0 6px 0;
       font-size: 1.5rem;
     }
+
     p {
       margin: 0;
       color: #cbd5e0;
@@ -213,7 +214,7 @@ $border-color: #e9ecef;
   }
 }
 
-// Table
+// Ancienne Table (gardée pour compatibilité)
 .table-section {
   .section-header {
     display: flex;
@@ -241,41 +242,153 @@ $border-color: #e9ecef;
     border: 1px solid $border-color;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
     overflow-x: auto;
+  }
+}
 
-    .data-table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
+// Section Réseau MikroTik (Tableau des utilisateurs actifs)
+.network-overview-section {
+  margin-top: 2rem;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  .section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.25rem;
+
+    h2 {
+      font-size: 1.2rem;
+      color: #0f172a;
+      margin: 0;
+      font-weight: 700;
+    }
+  }
+
+  .btn-refresh {
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+    transition: background 0.2s;
+
+    &:hover {
+      background: #e2e8f0;
+    }
+  }
+
+  .table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+  }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 0.9rem;
+    white-space: nowrap;
+
+    th {
+      background-color: #f8fafc;
+      color: #475569;
+      font-weight: 600;
+      padding: 0.85rem 1rem;
+      border-bottom: 2px solid #e2e8f0;
+    }
+
+    td {
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid #f1f5f9;
+      color: #1e293b;
+    }
+
+    tr:hover {
+      background-color: #f8fafc;
+    }
+
+    code {
+      background: #f1f5f9;
+      padding: 0.2rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      color: #0f172a;
+      font-family: monospace;
+    }
+  }
+
+  .badge-traffic {
+    font-size: 0.85rem;
+    color: #0284c7;
+    font-weight: 600;
+  }
+
+  .loading-state,
+  .empty-state {
+    text-align: center;
+    padding: 2rem;
+    color: #64748b;
+    font-style: italic;
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1.5px dashed #cbd5e1;
+  }
+
+  .alert-error {
+    background-color: #fef2f2;
+    border-left: 4px solid #ef4444;
+    color: #b91c1c;
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    margin-bottom: 1rem;
+  }
+
+  .header-actions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+
+    .search-input {
+      padding: 0.5rem 0.75rem;
       font-size: 0.9rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      outline: none;
+      width: 250px;
+      background-color: #f8fafc;
+      transition: all 0.2s;
 
-      th {
-        background-color: #f8f9fa;
-        color: $text-muted;
-        padding: 14px 20px;
-        font-weight: 600;
-        border-bottom: 1px solid $border-color;
+      &:focus {
+        background-color: #ffffff;
+        border-color: #1b5299;
+        box-shadow: 0 0 0 3px rgba(27, 82, 153, 0.1);
+      }
+    }
+  }
+
+  .data-table {
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.2s;
+
+      &:hover {
+        background-color: #e2e8f0;
       }
 
-      td {
-        padding: 14px 20px;
-        border-bottom: 1px solid $border-color;
-        color: $text-dark;
-      }
-
-      .font-mono {
-        font-family: monospace;
-        color: $primary-blue;
-      }
-
-      .status-badge {
-        padding: 4px 10px;
-        border-radius: 12px;
-        font-size: 0.78rem;
-        font-weight: 600;
-
-        &.success { background: #e8f5e9; color: #2e7d32; }
-        &.pending { background: #fff8e1; color: #f57f17; }
-        &.neutral { background: #f1f3f5; color: #6c757d; }
+      .sort-icon {
+        font-size: 0.75rem;
+        color: #1b5299;
+        margin-left: 4px;
       }
     }
   }

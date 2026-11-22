@@ -1,0 +1,21 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Angular: serve webui",
+            "type": "npm",
+            "script": "start",
+            "path": "anguissa-staff-webui",
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "typescript",
+                "pattern": "$tsc",
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": ".*",
+                    "endsPattern": "Application bundle generation complete\\."
+                }
+            }
+        }
+    ]
+}

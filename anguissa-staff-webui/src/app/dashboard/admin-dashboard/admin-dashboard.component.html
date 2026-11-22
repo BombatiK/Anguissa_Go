@@ -1,0 +1,145 @@
+<div class="dashboard-wrapper">
+  
+  <!-- En-tête / Navbar -->
+  <header class="navbar">
+    <div class="navbar-brand">
+      <!-- Logo cliquable pour retourner à l'accueil -->
+      <a (click)="navigateToDashboard()" class="logo-link" title="Retour à l'accueil">
+        <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="nav-logo">
+      </a>
+      <div class="brand-text">
+        <h2>Anguissa Staff</h2>
+        <span class="role-badge">Espace Administration</span>
+      </div>
+    </div>
+
+    <div class="navbar-user" *ngIf="currentUser">
+      <div class="user-info">
+        <span class="user-name">{{ currentUser.username }}</span>
+        <span class="user-role">{{ currentUserRoles }}</span>
+      </div>
+      <button (click)="onLogout()" class="btn-logout">
+        <span>Déconnexion</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Contenu Principal -->
+  <main class="dashboard-content">
+    
+    <!-- Bannière de Bienvenue -->
+    <section class="welcome-banner">
+      <div class="welcome-text">
+        <h1>Bonjour, {{ currentUser?.username }} 👋</h1>
+        <p>Aperçu en temps réel de votre réseau et de la gestion du personnel - {{ currentDate | date:'dd MMMM yyyy' }}</p>
+      </div>
+      <div class="quick-actions">
+        <button type="button" class="btn-action primary">+ Créer un Ticket Hotspot</button>
+        <button type="button" (click)="onRegister()" class="btn-action secondary">Register</button>
+        <button type="button" (click)="onManageClients()" class="btn-action secondary">
+          {{ showClientDashboard ? 'Retour Vue Réseau' : 'Gérer les Clients' }}
+        </button>
+      </div>
+    </section>
+
+    <!-- VUE 1 : Dashboard Staff / Réseau MikroTik -->
+    <ng-container *ngIf="!showClientDashboard; else clientDashboardView">
+
+      <!-- Grille des Statistiques -->
+      <section class="stats-grid">
+        <div class="stat-card" *ngFor="let stat of stats">
+          <div class="stat-header">
+            <span class="stat-label">{{ stat.label }}</span>
+          </div>
+          <div class="stat-body">
+            <h3 class="stat-value">{{ stat.value }}</h3>
+            <span class="stat-change" [class.positive]="stat.isPositive">
+              {{ stat.change }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="network-overview-section">
+        <div class="section-header">
+          <h2>📡 Utilisateurs Actifs sur le Réseau (MikroTik)</h2>
+          <div class="header-actions">
+            <input
+              type="text"
+              [(ngModel)]="searchTerm"
+              placeholder="Filtrer par utilisateur, IP, MAC..."
+              class="search-input"
+            />
+            <button type="button" class="btn-refresh" (click)="loadMikrotikUsers()">Actualiser</button>
+          </div>
+        </div>
+
+        <div *ngIf="isLoadingUsers" class="loading-state">
+          Chargement des équipements connectés...
+        </div>
+
+        <div *ngIf="errorMessage" class="alert-error">
+          {{ errorMessage }}
+        </div>
+
+        <div class="table-responsive" *ngIf="!isLoadingUsers && activeUsers.length > 0">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width: 50px;">#</th>
+                <th (click)="sort('user')" class="sortable">
+                  Utilisateur (User)
+                  <span class="sort-icon" *ngIf="sortColumn === 'user'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                </th>
+                <th (click)="sort('address')" class="sortable">
+                  Adresse IP
+                  <span class="sort-icon" *ngIf="sortColumn === 'address'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                </th>
+                <th (click)="sort('mac-address')" class="sortable">
+                  Adresse MAC
+                  <span class="sort-icon" *ngIf="sortColumn === 'mac-address'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                </th>
+                <th (click)="sort('uptime')" class="sortable">
+                  Temps de connexion
+                  <span class="sort-icon" *ngIf="sortColumn === 'uptime'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                </th>
+                <th>Trafic (Down / Up)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let user of filteredAndSortedUsers; let i = index">
+                <td><span class="row-index">{{ i + 1 }}</span></td>
+                <td><strong>{{ (user.comment?.split('|')[1] ) || user.user}}</strong></td>
+                <td>{{ user.address }}</td>
+                <td><code>{{ user['mac-address'] }}</code></td>
+                <td>{{ user.uptime }}</td>
+                <td>
+                  <span class="badge-traffic">↓ {{ user['bytes-in'] | number }} o</span> /
+                  <span class="badge-traffic">↑ {{ user['bytes-out'] | number }} o</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div *ngIf="!isLoadingUsers && filteredAndSortedUsers.length === 0 && !errorMessage" class="empty-state">
+          Aucun utilisateur ne correspond à votre recherche.
+        </div>
+      </section>
+
+    </ng-container>
+
+    <!-- VUE 2 : Dashboard Clients & Abonnements -->
+    <ng-template #clientDashboardView>
+      <app-client-dashboard></app-client-dashboard>
+    </ng-template>
+
+  </main>
+</div>
+
+<!-- Popup Register affichée par-dessus le dashboard -->
+<app-register 
+  *ngIf="showRegisterModal"
+  (closeModal)="onCloseRegisterModal()"
+  (userCreated)="onUserCreated($event)">
+</app-register>
