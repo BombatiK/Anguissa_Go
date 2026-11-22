@@ -15,3 +15,13 @@ spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.OracleDialect
 # Clé Secrète JWT (Doit être suffisamment longue et sécurisée)
 jwt.secret=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 jwt.expiration=86400000
+
+# Configuration Mikrotik API
+mikrotik.host=http://192.168.88.1
+mikrotik.user=admin
+mikrotik.password=password
+
+# Configuration WAHA API
+waha.api.url=http://localhost:3000
+waha.session=default
+waha.api.key=1234567890
