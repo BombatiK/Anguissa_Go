@@ -59,10 +59,10 @@ public class WahaNotificationService {
                 : "";
         String offreLabel = (profilOffre != null && !profilOffre.isBlank()) ? profilOffre.trim() : "Internet";
 
-        String message = "Bonjour " + (clientName != null && !clientName.isBlank() ? clientName.trim() : "Cher client")
+        String message = "Bonjour " + (clientName != null && !clientName.isBlank() ? "Mme/Mr " + clientName.trim() : "Cher client")
                 + ",\n"
                 + "Votre abonnement *Anguissa_Go* (" + offreLabel + ") a bien été prolongé de *30 jours*.\n"
-                + "Nouvelle date d'expiration : *" + dateFormatted + "*.\n"
+                + "Nouvelle date d'expiration : *" + dateFormatted + "*.\n\n"
                 + "Merci pour votre confiance !\n\n"
                 + "#L'équipe_Anguissa_Go";
 

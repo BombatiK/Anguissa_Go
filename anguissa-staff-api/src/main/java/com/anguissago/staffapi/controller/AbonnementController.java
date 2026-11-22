@@ -305,7 +305,7 @@ public class AbonnementController {
     private String buildClientCommentName(ClientEntity client) {
         String nom = client.getNom() != null ? client.getNom().trim() : "";
         String prenom = client.getPrenom() != null ? client.getPrenom().trim() : "";
-        String full = (nom + (prenom.isBlank() ? "" : "_" + prenom)).trim().replaceAll("\\s+", "_");
-        return full.isBlank() ? "Client" : full;
+        String full = (nom + (prenom.isBlank() ? "" : " " + prenom)).trim().replaceAll("\\s+", " ");
+        return full.isBlank() ? "Client" : full.toUpperCase();
     }
 }
