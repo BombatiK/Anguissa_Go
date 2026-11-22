@@ -267,15 +267,13 @@ public class AbonnementController {
                     abo.setCommentaire(formattedComment);
                     AbonnementEntity savedAbo = abonnementRepository.save(abo);
 
-                    // Mise à jour du commentaire sur MikroTik + actualisation session active
-                    MikrotikActionResult mtResult = mikroTikService.updateHotspotUserComment(
+                    // 1. Change le commentaire, 2. Active le user (disabled=false),
+                    // 3. Supprime de la table host, 4. Réinitialise la session active
+                    MikrotikActionResult mtResult = mikroTikService.renewHotspotUserFullReset(
                             client.getMikrotikId(),
                             client.getMacAdresse(),
                             formattedComment
                     );
-                    if (mtResult.success()) {
-                        mikroTikService.refreshActiveSessionByMac(client.getMacAdresse());
-                    }
 
                     // Envoi de la confirmation via WAHA vers le numéro récupéré en base
                     boolean wahaSent = wahaNotificationService.sendRenewalConfirmation(

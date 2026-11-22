@@ -129,6 +129,50 @@ public class MikroTikService {
     }
 
     /**
+     * Renouvellement complet sur MikroTik :
+     * 1. Change le commentaire + active le user (disabled="false")
+     * 2. Supprime le user de la table host (/rest/ip/hotspot/host)
+     * 3. Réinitialise la session active (/rest/ip/hotspot/active)
+     */
+    public MikrotikActionResult renewHotspotUserFullReset(String mikrotikId, String macAddress, String newComment) {
+        String resolvedId = (mikrotikId != null && !mikrotikId.isBlank())
+                ? mikrotikId.trim()
+                : findHotspotUserIdByMac(macAddress);
+
+        if (resolvedId == null || resolvedId.isBlank()) {
+            return new MikrotikActionResult(false, 404, null, "Utilisateur Hotspot introuvable sur MikroTik.");
+        }
+
+        // 1. Change le commentaire
+        MikrotikActionResult commentResult = updateHotspotUserCommentById(resolvedId, newComment);
+        if (!commentResult.success()) {
+            return commentResult;
+        }
+
+        // 2. Active le user (disabled=false)
+        MikrotikActionResult enableResult = patchDisabledByMikrotikId(resolvedId, false, null);
+        if (!enableResult.success()) {
+            return enableResult;
+        }
+
+        // 3. Supprime le user de la table host
+        removeHotspotHostByMac(macAddress);
+
+        // 4. Réinitialise la session active
+        refreshActiveSessionByMac(macAddress);
+
+        return new MikrotikActionResult(true, enableResult.statusCode(), resolvedId, enableResult.responseBody());
+    }
+
+    /**
+     * Réactive l'utilisateur Hotspot (disabled="false") et met à jour son champ "comment"
+     * lors d'un renouvellement d'abonnement.
+     */
+    public MikrotikActionResult reactivateAndUpdateComment(String mikrotikId, String macAddress, String newComment) {
+        return renewHotspotUserFullReset(mikrotikId, macAddress, newComment);
+    }
+
+    /**
      * Met à jour le champ "comment" de l'utilisateur Hotspot sur MikroTik
      * (par mikrotikId si disponible, sinon par recherche sur mac-address).
      */
@@ -141,6 +185,10 @@ public class MikroTikService {
             return new MikrotikActionResult(false, 404, null, "Utilisateur Hotspot introuvable sur MikroTik.");
         }
 
+        return updateHotspotUserCommentById(resolvedId, newComment);
+    }
+
+    private MikrotikActionResult updateHotspotUserCommentById(String resolvedId, String newComment) {
         String safeComment = newComment == null ? "" : newComment.replace("\"", "\\\"");
         String url = baseUrl() + "/rest/ip/hotspot/user/" + resolvedId;
         String jsonPayload = "{\"comment\":\"" + safeComment + "\"}";
@@ -171,7 +219,55 @@ public class MikroTikService {
     }
 
     /**
-     * Actualise la session active sur MikroTik pour forcer la prise en compte du nouveau commentaire.
+     * Supprime l'entrée correspondant à l'adresse MAC dans la table /ip/hotspot/host.
+     */
+    public void removeHotspotHostByMac(String macAddress) {
+        if (macAddress == null || macAddress.isBlank()) {
+            return;
+        }
+
+        String targetMac = macAddress.trim().toUpperCase();
+        URI hostUri = UriComponentsBuilder.fromUriString(baseUrl() + "/rest/ip/hotspot/host")
+                .build()
+                .toUri();
+
+        try {
+            HttpHeaders headers = createAuthHeaders();
+            ResponseEntity<List> response = restTemplate.exchange(
+                    hostUri,
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers),
+                    List.class
+            );
+
+            List<?> hosts = response.getBody();
+            if (hosts == null || hosts.isEmpty()) {
+                return;
+            }
+
+            for (Object item : hosts) {
+                if (item instanceof Map<?, ?> host) {
+                    Object macObj = host.get("mac-address");
+                    Object hostIdObj = host.get(".id");
+                    if (macObj != null && hostIdObj != null
+                            && macObj.toString().trim().equalsIgnoreCase(targetMac)) {
+                        String hostId = hostIdObj.toString().trim();
+                        URI deleteUri = UriComponentsBuilder
+                                .fromUriString(baseUrl() + "/rest/ip/hotspot/host/{id}")
+                                .buildAndExpand(hostId)
+                                .encode()
+                                .toUri();
+                        restTemplate.exchange(deleteUri, HttpMethod.DELETE, new HttpEntity<>(headers), Void.class);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("MikroTik : impossible de supprimer l'entrée host pour " + targetMac + " : " + e.getMessage());
+        }
+    }
+
+    /**
+     * Actualise / réinitialise la session active sur MikroTik pour forcer la prise en compte du nouveau commentaire.
      */
     public void refreshActiveSessionByMac(String macAddress) {
         disconnectActiveSessionByMac(macAddress);
