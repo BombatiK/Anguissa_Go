@@ -133,6 +133,11 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.gpsCoordsValides = false;
   }
 
+  getGoogleMapsUrl(coords?: string | null): string {
+    const query = encodeURIComponent((coords ?? '').trim());
+    return `https://www.google.com/maps/search/?api=1&query=${query}`;
+  }
+
   getFallbackMapUrl(coords?: string | null): SafeResourceUrl {
     const query = encodeURIComponent((coords ?? '').trim());
     return this.sanitizer.bypassSecurityTrustResourceUrl(

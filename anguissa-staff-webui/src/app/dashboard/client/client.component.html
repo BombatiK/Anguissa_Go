@@ -212,7 +212,7 @@
                     <button
                       type="button"
                       class="btn btn-sm btn-secondary"
-                      (click)="chargerHistoriqueClient(client, true)"
+                      (click)="chargerHistoriqueClient(client, true, true)"
                     >
                       Actualiser
                     </button>
@@ -311,7 +311,17 @@
           <h2>{{ selectedGpsClient.nom }} {{ selectedGpsClient.prenom }}</h2>
           <p class="gps-map-subtitle">Position enregistrée : <code>{{ selectedGpsClient.positionGps }}</code></p>
         </div>
-        <button type="button" class="btn btn-sm btn-secondary" (click)="fermerPopupGps()">Fermer</button>
+        <div class="gps-map-header-actions">
+          <a
+            class="btn btn-sm btn-primary"
+            [href]="getGoogleMapsUrl(selectedGpsClient.positionGps)"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Ouvrir dans Google Maps
+          </a>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="fermerPopupGps()">Fermer</button>
+        </div>
       </div>
 
       <div *ngIf="gpsCoordsValides; else fallbackMapEmbed" #gpsMapContainer class="gps-map-canvas"></div>
