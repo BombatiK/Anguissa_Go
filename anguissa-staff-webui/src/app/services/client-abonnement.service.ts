@@ -50,6 +50,10 @@ export class ClientAbonnementService {
     }
 
     renouvelerAbonnement30Jours(abonnementId: number): Observable<any> {
-  return this.http.post(`${this.abonnementsUrl}/${abonnementId}/renew`, {});
-}
+        return this.http.post(`${this.abonnementsUrl}/${abonnementId}/renew`, {});
+    }
+
+    getUserProfiles(): Observable<any[]> {
+        return this.http.get<any[]>(`${this.clientsUrl}/profiles`);
+    }
 }

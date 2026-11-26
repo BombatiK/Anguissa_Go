@@ -1,4 +1,16 @@
 <div class="dashboard-container">
+  <div class="toast-container" *ngIf="toastMessage" aria-live="polite">
+    <div class="toast-alert" [ngClass]="toastType === 'success' ? 'toast-success' : 'toast-error'">
+      <div class="toast-content">
+        <span>{{ toastMessage }}</span>
+        <button type="button" class="toast-close" (click)="clearToast()" aria-label="Fermer">×</button>
+      </div>
+      <div class="toast-progress-track">
+        <div class="toast-progress-bar"></div>
+      </div>
+    </div>
+  </div>
+
   <header class="dashboard-header">
     <div>
       <h1>Anguissa Staff — Gestion Clients & Abonnements</h1>
@@ -8,7 +20,7 @@
   </header>
 
   <section class="legende-bar">
-    <span class="legende-item"><span class="badge-dot dot-vert"></span> Vert : Actif (&lt; 50% écoulé, &gt; 3 j restants)</span>
+    <span class="legende-item"><span class="badge-dot dot-vert"></span> Vert : Actif (< 50% écoulé, > 3 j restants)</span>
     <span class="legende-item"><span class="badge-dot dot-orange"></span> Orange : ≥ 50% écoulé (sur 30 j)</span>
     <span class="legende-item"><span class="badge-dot dot-rouge-clair"></span> Rouge clair : ≤ 3 jours restants</span>
     <span class="legende-item"><span class="badge-dot dot-rouge-vif"></span> Rouge vif : Expiré / Inactif</span>
@@ -27,6 +39,16 @@
       <button type="button" [class.active]="filtreStatut === 'TOUS'" (click)="filtreStatut = 'TOUS'; appliquerFiltres()">Tous</button>
       <button type="button" [class.active]="filtreStatut === 'ACTIFS'" (click)="filtreStatut = 'ACTIFS'; appliquerFiltres()">Actifs</button>
       <button type="button" [class.active]="filtreStatut === 'EXPIRES'" (click)="filtreStatut = 'EXPIRES'; appliquerFiltres()">Expirés</button>
+      <select
+        class="sort-select"
+        aria-label="Classer par jours restants"
+        [(ngModel)]="triJoursRestants"
+        (ngModelChange)="appliquerFiltres()"
+      >
+        <option value="AUCUN">Jours restants : Ordre par défaut</option>
+        <option value="CROISSANT">Jours restants : Croissant (0j → +j)</option>
+        <option value="DECROISSANT">Jours restants : Décroissant (+j → 0j)</option>
+      </select>
     </div>
   </section>
 
@@ -72,7 +94,16 @@
               </td>
 
               <td>
-                {{ client.positionGps || '—' }}
+                <ng-container *ngIf="client.positionGps?.trim(); else noGps">
+                  <a
+                    href="javascript:void(0)"
+                    class="gps-link"
+                    (click)="ouvrirPopupGps(client, $event)"
+                  >
+                    {{ client.positionGps }}
+                  </a>
+                </ng-container>
+                <ng-template #noGps>—</ng-template>
               </td>
 
               <td>
@@ -272,6 +303,30 @@
     </table>
   </div>
 
+  <!-- Pop-up Carte Position GPS enregistrée -->
+  <div class="modal-backdrop" *ngIf="showGpsModal && selectedGpsClient" (click)="fermerPopupGps()">
+    <div class="modal-card gps-map-modal-card" (click)="$event.stopPropagation()">
+      <div class="gps-map-header">
+        <div>
+          <h2>{{ selectedGpsClient.nom }} {{ selectedGpsClient.prenom }}</h2>
+          <p class="gps-map-subtitle">Position enregistrée : <code>{{ selectedGpsClient.positionGps }}</code></p>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" (click)="fermerPopupGps()">Fermer</button>
+      </div>
+
+      <div *ngIf="gpsCoordsValides; else fallbackMapEmbed" #gpsMapContainer class="gps-map-canvas"></div>
+
+      <ng-template #fallbackMapEmbed>
+        <iframe
+          class="gps-map-iframe"
+          [src]="getFallbackMapUrl(selectedGpsClient.positionGps)"
+          loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade"
+        ></iframe>
+      </ng-template>
+    </div>
+  </div>
+
   <div class="modal-backdrop" *ngIf="showClientModal">
     <div class="modal-card">
       <h2>{{ editingClientId ? 'Modifier le client' : 'Nouveau client' }}</h2>
@@ -287,6 +342,11 @@
         </label>
         <label>Adresse MAC
           <input type="text" maxlength="30" [(ngModel)]="clientForm.macAdresse" name="macAdresse" placeholder="ex: 14:AD:CA:B9:9C:00" />
+        </label>
+        <label *ngIf="!editingClientId">Profil Hotspot / Offre *
+          <select [(ngModel)]="nouveauClientProfilOffre" name="nouveauClientProfilOffre" required>
+            <option *ngFor="let offre of offresDisponibles" [value]="offre">{{ offre }}</option>
+          </select>
         </label>
         <label>Email
           <input type="email" [(ngModel)]="clientForm.email" name="email" />
@@ -310,8 +370,10 @@
         <span *ngIf="selectedClientForAbo">— {{ selectedClientForAbo.prenom }} {{ selectedClientForAbo.nom }}</span>
       </h2>
       <form (ngSubmit)="sauvegarderAbonnement()">
-        <label>Profil / Offre
-          <input type="text" maxlength="60" [(ngModel)]="aboForm.profilOffre" name="profilOffre" placeholder="ex: Starter, Medium, Large" />
+        <label>Profil Hotspot / Offre
+          <select [(ngModel)]="aboForm.profilOffre" name="profilOffre">
+            <option *ngFor="let offre of offresDisponibles" [value]="offre">{{ offre }}</option>
+          </select>
         </label>
         <label>Date d'activation
           <input type="datetime-local" [(ngModel)]="aboForm.activation" name="activation" />
