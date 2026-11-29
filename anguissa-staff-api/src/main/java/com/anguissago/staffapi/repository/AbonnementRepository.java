@@ -22,4 +22,6 @@ public interface AbonnementRepository extends JpaRepository<AbonnementEntity, Lo
             ORDER BY a.expiration ASC
             """)
     List<AbonnementEntity> findAbonnementsActifs(@Param("now") LocalDateTime now);
+
+    List<AbonnementEntity> findByClientIdOrderByIdDesc(Long clientId);
 }

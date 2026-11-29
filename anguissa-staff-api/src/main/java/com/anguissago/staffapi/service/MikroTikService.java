@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -239,7 +240,7 @@ public class MikroTikService {
         String url = baseUrl() + "/rest/ip/hotspot/user";
 
         try {
-            Map<String, Object> payloadMap = new java.util.LinkedHashMap<>();
+            Map<String, Object> payloadMap = new LinkedHashMap<>();
             payloadMap.put("name", cleanMac);
             payloadMap.put("mac-address", cleanMac);
             payloadMap.put("profile", safeProfile);
@@ -376,12 +377,28 @@ public class MikroTikService {
     }
 
     public MikrotikActionResult renewHotspotUserFullReset(String mikrotikId, String macAddress, String newComment) {
+        return renewHotspotUserFullReset(mikrotikId, macAddress, null, newComment);
+    }
+
+    public MikrotikActionResult renewHotspotUserFullReset(
+            String mikrotikId,
+            String macAddress,
+            String profile,
+            String newComment) {
+
         String resolvedId = (mikrotikId != null && !mikrotikId.isBlank())
                 ? mikrotikId.trim()
                 : findHotspotUserIdByMac(macAddress);
 
         if (resolvedId == null || resolvedId.isBlank()) {
             return new MikrotikActionResult(false, 404, null, "Utilisateur Hotspot introuvable sur MikroTik.");
+        }
+
+        if (profile != null && !profile.isBlank()) {
+            MikrotikActionResult profileResult = updateHotspotUserProfileById(resolvedId, profile.trim());
+            if (!profileResult.success()) {
+                return profileResult;
+            }
         }
 
         MikrotikActionResult commentResult = updateHotspotUserCommentById(resolvedId, newComment);
@@ -416,12 +433,43 @@ public class MikroTikService {
         return updateHotspotUserCommentById(resolvedId, newComment);
     }
 
-    private MikrotikActionResult updateHotspotUserCommentById(String resolvedId, String newComment) {
-        String safeComment = newComment == null ? "" : newComment.replace("\"", "\\\"");
+    private MikrotikActionResult updateHotspotUserProfileById(String resolvedId, String profile) {
         String url = baseUrl() + "/rest/ip/hotspot/user/" + resolvedId;
-        String jsonPayload = "{\"comment\":\"" + safeComment + "\"}";
 
         try {
+            String jsonPayload = objectMapper.writeValueAsString(Map.of("profile", profile));
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Authorization", basicAuthHeader())
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(jsonPayload, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+            );
+
+            int status = response.statusCode();
+            String body = response.body() != null ? response.body() : "";
+            boolean ok = status >= 200 && status < 300;
+
+            return new MikrotikActionResult(ok, status, resolvedId, body);
+        } catch (Exception e) {
+            return new MikrotikActionResult(false, 500, resolvedId, e.getMessage());
+        }
+    }
+
+    private MikrotikActionResult updateHotspotUserCommentById(String resolvedId, String newComment) {
+        String safeComment = newComment == null ? "" : newComment;
+        String url = baseUrl() + "/rest/ip/hotspot/user/" + resolvedId;
+
+        try {
+            String jsonPayload = objectMapper.writeValueAsString(Map.of("comment", safeComment));
+
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(8))
@@ -504,31 +552,35 @@ public class MikroTikService {
                 .build()
                 .toUri();
 
-        ResponseEntity<List> searchResponse = restTemplate.exchange(
-                listUri,
-                HttpMethod.GET,
-                new HttpEntity<>(createAuthHeaders()),
-                List.class
-        );
+        try {
+            ResponseEntity<List> searchResponse = restTemplate.exchange(
+                    listUri,
+                    HttpMethod.GET,
+                    new HttpEntity<>(createAuthHeaders()),
+                    List.class
+            );
 
-        List<?> users = searchResponse.getBody();
-        if (users == null) {
-            return null;
-        }
+            List<?> users = searchResponse.getBody();
+            if (users == null) {
+                return null;
+            }
 
-        for (Object item : users) {
-            if (item instanceof Map<?, ?> map) {
-                Object macObj = map.get("mac-address");
-                Object nameObj = map.get("name");
-                boolean macMatches = macObj != null && macObj.toString().trim().equalsIgnoreCase(targetMac);
-                boolean nameMatches = nameObj != null && nameObj.toString().trim().equalsIgnoreCase(targetMac);
-                if (macMatches || nameMatches) {
-                    Object idObj = map.get(".id");
-                    if (idObj != null) {
-                        return idObj.toString().trim();
+            for (Object item : users) {
+                if (item instanceof Map<?, ?> map) {
+                    Object macObj = map.get("mac-address");
+                    Object nameObj = map.get("name");
+                    boolean macMatches = macObj != null && macObj.toString().trim().equalsIgnoreCase(targetMac);
+                    boolean nameMatches = nameObj != null && nameObj.toString().trim().equalsIgnoreCase(targetMac);
+                    if (macMatches || nameMatches) {
+                        Object idObj = map.get(".id");
+                        if (idObj != null) {
+                            return idObj.toString().trim();
+                        }
                     }
                 }
             }
+        } catch (Exception e) {
+            System.err.println("MikroTik : impossible de rechercher l'utilisateur pour " + targetMac + " : " + e.getMessage());
         }
         return null;
     }

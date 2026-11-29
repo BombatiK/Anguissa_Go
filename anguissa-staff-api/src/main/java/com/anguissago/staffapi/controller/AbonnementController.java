@@ -12,7 +12,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,8 +22,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.anguissago.staffapi.models.AbonnementEntity;
 import com.anguissago.staffapi.models.ClientEntity;
+import com.anguissago.staffapi.models.MouvementFinanceMensuelEntity;
 import com.anguissago.staffapi.repository.AbonnementRepository;
 import com.anguissago.staffapi.repository.ClientRepository;
+import com.anguissago.staffapi.service.FinanceComptabiliteService;
 import com.anguissago.staffapi.service.MikroTikService;
 import com.anguissago.staffapi.service.MikroTikService.MikrotikActionResult;
 import com.anguissago.staffapi.service.WahaNotificationService;
@@ -41,32 +42,64 @@ public class AbonnementController {
     private final ClientRepository clientRepository;
     private final MikroTikService mikroTikService;
     private final WahaNotificationService wahaNotificationService;
+    private final FinanceComptabiliteService financeComptabiliteService;
 
     public AbonnementController(
             AbonnementRepository abonnementRepository,
             ClientRepository clientRepository,
             MikroTikService mikroTikService,
-            WahaNotificationService wahaNotificationService) {
+            WahaNotificationService wahaNotificationService,
+            FinanceComptabiliteService financeComptabiliteService) {
         this.abonnementRepository = abonnementRepository;
         this.clientRepository = clientRepository;
         this.mikroTikService = mikroTikService;
         this.wahaNotificationService = wahaNotificationService;
+        this.financeComptabiliteService = financeComptabiliteService;
     }
 
-    public static class AbonnementRequest {
-        private Long clientId;
-        private LocalDateTime activation;
-        private LocalDateTime expiration;
+    public static class RenouvellementRequest {
         private String profilOffre;
-        private String commentaire;
+        private Integer jours;
         private BigDecimal puissanceSignal;
 
-        public Long getClientId() {
-            return clientId;
+        public String getProfilOffre() {
+            return profilOffre;
         }
 
-        public void setClientId(Long clientId) {
-            this.clientId = clientId;
+        public void setProfilOffre(String profilOffre) {
+            this.profilOffre = profilOffre;
+        }
+
+        public Integer getJours() {
+            return jours;
+        }
+
+        public void setJours(Integer jours) {
+            this.jours = jours;
+        }
+
+        public BigDecimal getPuissanceSignal() {
+            return puissanceSignal;
+        }
+
+        public void setPuissanceSignal(BigDecimal puissanceSignal) {
+            this.puissanceSignal = puissanceSignal;
+        }
+    }
+
+    public static class AbonnementUpsertRequest {
+        private String profilOffre;
+        private LocalDateTime activation;
+        private LocalDateTime expiration;
+        private BigDecimal puissanceSignal;
+        private String commentaire;
+
+        public String getProfilOffre() {
+            return profilOffre;
+        }
+
+        public void setProfilOffre(String profilOffre) {
+            this.profilOffre = profilOffre;
         }
 
         public LocalDateTime getActivation() {
@@ -85,12 +118,12 @@ public class AbonnementController {
             this.expiration = expiration;
         }
 
-        public String getProfilOffre() {
-            return profilOffre;
+        public BigDecimal getPuissanceSignal() {
+            return puissanceSignal;
         }
 
-        public void setProfilOffre(String profilOffre) {
-            this.profilOffre = profilOffre;
+        public void setPuissanceSignal(BigDecimal puissanceSignal) {
+            this.puissanceSignal = puissanceSignal;
         }
 
         public String getCommentaire() {
@@ -100,210 +133,174 @@ public class AbonnementController {
         public void setCommentaire(String commentaire) {
             this.commentaire = commentaire;
         }
-
-        public BigDecimal getPuissanceSignal() {
-            return puissanceSignal;
-        }
-
-        public void setPuissanceSignal(BigDecimal puissanceSignal) {
-            this.puissanceSignal = puissanceSignal;
-        }
-    }
-
-    @GetMapping
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<List<AbonnementEntity>> getAllAbonnements() {
-        return ResponseEntity.ok(abonnementRepository.findAll());
     }
 
     @GetMapping("/client/{clientId}")
     @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @Transactional(readOnly = true)
     public ResponseEntity<?> getAbonnementsByClient(@PathVariable Long clientId) {
         if (!clientRepository.existsById(clientId)) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok(abonnementRepository.findByClient_IdOrderByDateCreationDesc(clientId));
-    }
-
-    @GetMapping("/actifs")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<List<AbonnementEntity>> getAbonnementsActifs() {
-        return ResponseEntity.ok(abonnementRepository.findAbonnementsActifs(LocalDateTime.now()));
-    }
-
-    @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<AbonnementEntity> getAbonnementById(@PathVariable Long id) {
-        return abonnementRepository.findById(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
-    }
-
-    @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<?> createAbonnement(@RequestBody AbonnementRequest request) {
-        if (request.getClientId() == null) {
-            return ResponseEntity.badRequest().body("Le champ clientId est obligatoire.");
-        }
-
-        return clientRepository.findById(request.getClientId())
-                .map(client -> saveNewAbonnementForClient(client, request))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        List<AbonnementEntity> abonnements = abonnementRepository.findByClientIdOrderByIdDesc(clientId);
+        return ResponseEntity.ok(abonnements);
     }
 
     @PostMapping("/client/{clientId}")
     @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<?> createAbonnementForClient(
+    @Transactional
+    public ResponseEntity<?> creerAbonnementPourClient(
             @PathVariable Long clientId,
-            @RequestBody AbonnementRequest request) {
+            @RequestBody AbonnementUpsertRequest request) {
 
         return clientRepository.findById(clientId)
-                .map(client -> saveNewAbonnementForClient(client, request))
-                .orElseGet(() -> ResponseEntity.notFound().build());
-    }
-
-    @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<?> updateAbonnement(
-            @PathVariable Long id,
-            @RequestBody AbonnementRequest request) {
-
-        return abonnementRepository.findById(id)
-                .map(existing -> {
-                    if (request.getActivation() != null) {
-                        existing.setActivation(request.getActivation());
-                    }
-                    if (request.getExpiration() != null) {
-                        existing.setExpiration(request.getExpiration());
-                    }
-                    if (request.getPuissanceSignal() != null) {
-                        existing.setPuissanceSignal(request.getPuissanceSignal());
-                    }
-                    if (request.getProfilOffre() != null) {
-                        String profilTrimmed = request.getProfilOffre().trim();
-                        existing.setProfilOffre(profilTrimmed.isEmpty() ? null : profilTrimmed);
-                    }
-                    if (request.getCommentaire() != null) {
-                        String commentaireTrimmed = request.getCommentaire().trim();
-                        existing.setCommentaire(commentaireTrimmed.isEmpty() ? null : commentaireTrimmed);
-                    }
-
-                    AbonnementEntity updated = abonnementRepository.save(existing);
-                    return ResponseEntity.ok(updated);
+                .map(client -> {
+                    AbonnementEntity abo = new AbonnementEntity();
+                    abo.setClient(client);
+                    appliquerChampsAbonnement(abo, request);
+                    AbonnementEntity saved = abonnementRepository.save(abo);
+                    return ResponseEntity.status(HttpStatus.CREATED).body(saved);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
-    public ResponseEntity<?> deleteAbonnement(@PathVariable Long id) {
-        if (!abonnementRepository.existsById(id)) {
-            return ResponseEntity.notFound().build();
-        }
-        abonnementRepository.deleteById(id);
-        return ResponseEntity.ok().body("Abonnement supprimé avec succès.");
-    }
-
-    private ResponseEntity<AbonnementEntity> saveNewAbonnementForClient(
-            ClientEntity client,
-            AbonnementRequest request) {
-
-        AbonnementEntity nouvelAbonnement = new AbonnementEntity();
-        nouvelAbonnement.setActivation(request.getActivation());
-        nouvelAbonnement.setExpiration(request.getExpiration());
-        nouvelAbonnement.setPuissanceSignal(request.getPuissanceSignal());
-
-        if (request.getProfilOffre() != null && !request.getProfilOffre().isBlank()) {
-            nouvelAbonnement.setProfilOffre(request.getProfilOffre().trim());
-        } else {
-            nouvelAbonnement.setProfilOffre(null);
-        }
-
-        if (request.getCommentaire() != null && !request.getCommentaire().isBlank()) {
-            nouvelAbonnement.setCommentaire(request.getCommentaire().trim());
-        } else {
-            nouvelAbonnement.setCommentaire(null);
-        }
-
-        client.addAbonnement(nouvelAbonnement);
-        AbonnementEntity saved = abonnementRepository.save(nouvelAbonnement);
-        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
-    }
-
-    @PostMapping("/{abonnementId}/renew")
+    @PutMapping("/{abonnementId}")
     @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
     @Transactional
-    public ResponseEntity<?> renouvelerAbonnement30Jours(@PathVariable Long abonnementId) {
+    public ResponseEntity<?> modifierAbonnement(
+            @PathVariable Long abonnementId,
+            @RequestBody AbonnementUpsertRequest request) {
+
         return abonnementRepository.findById(abonnementId)
                 .map(abo -> {
-                    ClientEntity aboClient = abo.getClient();
-                    if (aboClient == null || aboClient.getId() == null) {
-                        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                                .body(Map.of("message", "Aucun client rattaché à cet abonnement."));
+                    appliquerChampsAbonnement(abo, request);
+                    AbonnementEntity saved = abonnementRepository.save(abo);
+                    return ResponseEntity.ok(saved);
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private void appliquerChampsAbonnement(AbonnementEntity abo, AbonnementUpsertRequest request) {
+        if (request == null) {
+            return;
+        }
+        if (request.getProfilOffre() != null && !request.getProfilOffre().isBlank()) {
+            abo.setProfilOffre(normalizeProfilOffre(request.getProfilOffre()));
+        }
+        if (request.getActivation() != null) {
+            abo.setActivation(request.getActivation());
+        }
+        if (request.getExpiration() != null) {
+            abo.setExpiration(request.getExpiration());
+        }
+        abo.setPuissanceSignal(request.getPuissanceSignal());
+        if (request.getCommentaire() != null) {
+            abo.setCommentaire(truncate(request.getCommentaire().trim(), 180));
+        }
+    }
+
+    @PostMapping("/{abonnementId}/renouveler")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @Transactional
+    public ResponseEntity<?> renouvelerAbonnement(
+            @PathVariable Long abonnementId,
+            @RequestBody(required = false) RenouvellementRequest request) {
+
+        return abonnementRepository.findById(abonnementId)
+                .map(abonnement -> {
+                    ClientEntity client = abonnement.getClient();
+                    if (client == null) {
+                        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                                .body(Map.of("message", "Client introuvable pour cet abonnement."));
                     }
 
-                    // Récupération directe en base du mikrotikId et des informations du client
-                    ClientEntity client = clientRepository.findById(aboClient.getId())
-                            .orElse(aboClient);
+                    int joursAjoutes = (request != null && request.getJours() != null && request.getJours() > 0)
+                            ? request.getJours()
+                            : 30;
 
-                    LocalDateTime now = LocalDateTime.now();
-                    LocalDateTime expActuelle = abo.getExpiration();
-                    LocalDateTime baseDate = (expActuelle != null && expActuelle.isAfter(now))
-                            ? expActuelle
-                            : now;
-
-                    LocalDateTime nouvelleExpiration = baseDate.plusDays(30);
-                    if (abo.getActivation() == null || (expActuelle != null && !expActuelle.isAfter(now))) {
-                        abo.setActivation(now);
+                    if (request != null && request.getProfilOffre() != null && !request.getProfilOffre().isBlank()) {
+                        abonnement.setProfilOffre(normalizeProfilOffre(request.getProfilOffre()));
+                    } else if (abonnement.getProfilOffre() == null || abonnement.getProfilOffre().isBlank()) {
+                        abonnement.setProfilOffre("Starter");
                     }
-                    abo.setExpiration(nouvelleExpiration);
 
-                    String clientName = buildClientCommentName(client);
-                    String normalizedPhone = wahaNotificationService.normalizePhoneDigits(client.getTelephone());
-                    String phoneSuffix = normalizedPhone.isBlank() ? "0" : normalizedPhone;
-                    String formattedComment = nouvelleExpiration.format(COMMENT_DATE_FORMAT)
-                            + "-" + phoneSuffix + "|" + clientName;
+                    if (request != null && request.getPuissanceSignal() != null) {
+                        abonnement.setPuissanceSignal(request.getPuissanceSignal());
+                    }
 
-                    abo.setCommentaire(formattedComment);
-                    AbonnementEntity savedAbo = abonnementRepository.save(abo);
+                    LocalDateTime maintenant = LocalDateTime.now();
+                    LocalDateTime dateBase = (abonnement.getExpiration() != null && abonnement.getExpiration().isAfter(maintenant))
+                            ? abonnement.getExpiration()
+                            : maintenant;
+                    LocalDateTime nouvelleExpiration = dateBase.plusDays(joursAjoutes);
 
-                    // 1. Change le commentaire, 2. Active le user (disabled=false),
-                    // 3. Supprime de la table host, 4. Réinitialise la session active
-                    MikrotikActionResult mtResult = mikroTikService.renewHotspotUserFullReset(
-                            client.getMikrotikId(),
-                            client.getMacAdresse(),
-                            formattedComment
+                    String cleanPhone = wahaNotificationService.normalizePhoneDigits(client.getTelephone());
+                    String phoneSuffix = (cleanPhone != null && !cleanPhone.isBlank()) ? cleanPhone : "0";
+                    String clientLabel = (client.getNom() != null && !client.getNom().isBlank())
+                            ? client.getNom().trim()
+                            : "Client";
+                    String nouveauCommentaire = truncate(
+                            nouvelleExpiration.format(COMMENT_DATE_FORMAT) + "-" + phoneSuffix + "|" + clientLabel,
+                            180
                     );
 
-                    // Envoi de la confirmation via WAHA vers le numéro récupéré en base
-                    boolean wahaSent = wahaNotificationService.sendRenewalConfirmation(
-                            phoneSuffix,
-                            clientName,
-                            savedAbo.getProfilOffre(),
-                            nouvelleExpiration
-                    );
+                    if ((client.getMikrotikId() != null && !client.getMikrotikId().isBlank())
+                            || (client.getMacAdresse() != null && !client.getMacAdresse().isBlank())) {
+                        MikrotikActionResult mtResult = mikroTikService.renewHotspotUserFullReset(
+                                client.getMikrotikId(),
+                                client.getMacAdresse(),
+                                nouveauCommentaire
+                        );
+                        if (!mtResult.success()) {
+                            Map<String, Object> errorBody = new LinkedHashMap<>();
+                            errorBody.put("message", "Échec du renouvellement côté MikroTik.");
+                            errorBody.put("mikrotikStatus", mtResult.statusCode());
+                            errorBody.put("mikrotikResponse", mtResult.responseBody());
+                            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(errorBody);
+                        }
+                        if (mtResult.mikrotikId() != null && !mtResult.mikrotikId().isBlank()) {
+                            client.setMikrotikId(truncate(mtResult.mikrotikId().trim(), 32));
+                        }
+                    }
+
+                    abonnement.setActivation(maintenant);
+                    abonnement.setExpiration(nouvelleExpiration);
+                    abonnement.setCommentaire(nouveauCommentaire);
+                    AbonnementEntity savedAbonnement = abonnementRepository.save(abonnement);
+
+                    if (Boolean.TRUE.equals(client.getDisabled())) {
+                        client.setDisabled(false);
+                    }
+                    clientRepository.save(client);
+
+                    MouvementFinanceMensuelEntity mouvementFinance =
+                            financeComptabiliteService.enregistrerRenouvellement(client, savedAbonnement);
 
                     Map<String, Object> response = new LinkedHashMap<>();
-                    response.put("abonnementId", savedAbo.getId());
-                    response.put("clientId", client.getId());
-                    response.put("mikrotikId", client.getMikrotikId());
-                    response.put("phoneSuffix", phoneSuffix);
-                    response.put("activation", savedAbo.getActivation());
-                    response.put("expiration", savedAbo.getExpiration());
-                    response.put("commentaire", formattedComment);
-                    response.put("mikrotikCommentUpdated", mtResult.success());
-                    response.put("mikrotikStatus", mtResult.statusCode());
-                    response.put("wahaSent", wahaSent);
-
+                    response.put("status", "RENEWED");
+                    response.put("joursAjoutes", joursAjoutes);
+                    response.put("abonnement", savedAbonnement);
+                    response.put("mouvementFinance", mouvementFinance);
                     return ResponseEntity.ok(response);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
-    private String buildClientCommentName(ClientEntity client) {
-       return client.getNom() != null ? client.getNom().trim() : "";
-        // String prenom = client.getPrenom() != null ? client.getPrenom().trim() : "";
-        // String full = (nom + (prenom.isBlank() ? "" : " " + prenom)).trim().replaceAll("\\s+", " ");
-        // return full.isBlank() ? "Client" : full.toUpperCase();
+    private String normalizeProfilOffre(String profil) {
+        String trimmed = profil.trim();
+        return switch (trimmed.toLowerCase()) {
+            case "starter" -> "Starter";
+            case "medium" -> "Medium";
+            case "large" -> "Large";
+            case "extra-large", "extralarge", "extra large" -> "Extra-Large";
+            default -> trimmed;
+        };
+    }
+
+    private String truncate(String value, int maxLen) {
+        if (value == null || value.length() <= maxLen) {
+            return value;
+        }
+        return value.substring(0, maxLen);
     }
 }

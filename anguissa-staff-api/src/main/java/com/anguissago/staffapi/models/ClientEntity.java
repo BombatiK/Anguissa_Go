@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonManagedReference;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -17,39 +16,45 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "CLIENT")
+@Table(name = "CLIENTS")
 public class ClientEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "ID")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "client_seq")
+    @SequenceGenerator(name = "client_seq", sequenceName = "CLIENTS_SEQ", allocationSize = 1)
     private Long id;
 
-    @Column(name = "NOM", length = 120)
+    @Column(name = "NOM", nullable = false, length = 120)
     private String nom;
 
-    @Column(name = "PRENOM", length = 120)
+    @Column(name = "PRENOM", nullable = false, length = 120)
     private String prenom;
 
-    @Column(name = "TELEPHONE", length = 40)
+    @Column(name = "TELEPHONE", nullable = false, length = 40)
     private String telephone;
 
     @Column(name = "MAC_ADRESSE", length = 30)
     private String macAdresse;
 
-    @Column(name = "MIKROTIK_ID", length = 32)
+    @Column(name = "ID_MIKROTIK", length = 32)
     private String mikrotikId;
 
-    @Column(name = "EMAIL", length = 180, unique = true)
+    @Column(name = "EMAIL", unique = true, length = 180)
     private String email;
 
     @Column(name = "POSITION_GPS", length = 100)
     private String positionGps;
 
-    @JsonProperty("disabled")
+    @Column(name = "SOURCE_TYPE", nullable = false, length = 20)
+    private String sourceType = "PROMOTEUR";
+
+    @Column(name = "PRESTATAIRE_ID")
+    private Long prestataireId;
+
     @Column(name = "DISABLED", nullable = false)
     private Boolean disabled = false;
 
@@ -78,6 +83,13 @@ public class ClientEntity {
         if (this.disabled == null) {
             this.disabled = false;
         }
+        if (this.sourceType == null || this.sourceType.isBlank()) {
+            this.sourceType = "PROMOTEUR";
+        }
+        if (!"PRESTATAIRE".equalsIgnoreCase(this.sourceType)) {
+            this.sourceType = "PROMOTEUR";
+            this.prestataireId = null;
+        }
     }
 
     @PreUpdate
@@ -85,6 +97,13 @@ public class ClientEntity {
         this.dateMiseAJour = LocalDateTime.now();
         if (this.disabled == null) {
             this.disabled = false;
+        }
+        if (this.sourceType == null || this.sourceType.isBlank()) {
+            this.sourceType = "PROMOTEUR";
+        }
+        if (!"PRESTATAIRE".equalsIgnoreCase(this.sourceType)) {
+            this.sourceType = "PROMOTEUR";
+            this.prestataireId = null;
         }
     }
 
@@ -168,12 +187,28 @@ public class ClientEntity {
         this.positionGps = positionGps;
     }
 
+    public String getSourceType() {
+        return sourceType;
+    }
+
+    public void setSourceType(String sourceType) {
+        this.sourceType = sourceType;
+    }
+
+    public Long getPrestataireId() {
+        return prestataireId;
+    }
+
+    public void setPrestataireId(Long prestataireId) {
+        this.prestataireId = prestataireId;
+    }
+
     public Boolean getDisabled() {
-        return disabled != null ? disabled : false;
+        return disabled;
     }
 
     public void setDisabled(Boolean disabled) {
-        this.disabled = (disabled != null) ? disabled : false;
+        this.disabled = disabled;
     }
 
     public LocalDateTime getDateCreation() {
@@ -197,11 +232,6 @@ public class ClientEntity {
     }
 
     public void setAbonnements(List<AbonnementEntity> abonnements) {
-        this.abonnements.clear();
-        if (abonnements != null) {
-            for (AbonnementEntity abo : abonnements) {
-                addAbonnement(abo);
-            }
-        }
+        this.abonnements = abonnements;
     }
 }

@@ -33,6 +33,43 @@
   }
 }
 
+.partenariat-menu-wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+.partenariat-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 200px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+  z-index: 1200;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.partenariat-dropdown-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+
+  &:hover {
+    background: #f1f5f9;
+  }
+}
+
 .legende-bar {
   display: flex;
   flex-wrap: wrap;
@@ -162,8 +199,8 @@
 
   th:nth-child(2),
   td:nth-child(2) {
-    min-width: 68px;
-    max-width: 96px;
+    min-width: 78px;
+    max-width: 124px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

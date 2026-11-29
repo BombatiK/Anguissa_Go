@@ -7,6 +7,9 @@ export interface Abonnement {
   profilOffre?: string | null;
   commentaire?: string | null;
   puissanceSignal?: number | null;
+  montantPackage?: number | null;
+  partPrestataire?: number | null;
+  partPromoteur?: number | null;
 }
 
 export interface Client {
@@ -17,6 +20,9 @@ export interface Client {
   email?: string | null;
   telephone: string;
   macAdresse?: string | null;
+  sourceType?: 'PROMOTEUR' | 'PRESTATAIRE' | string | null;
+  prestataireId?: number | null;
+  disabled?: boolean;
   desactive?: boolean;
   abonnements?: Abonnement[];
 }

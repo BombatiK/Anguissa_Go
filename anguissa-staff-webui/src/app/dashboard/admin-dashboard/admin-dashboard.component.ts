@@ -107,6 +107,10 @@ export class AdminDashboardComponent implements OnInit {
     sessionStorage.setItem(this.clientViewStorageKey, String(this.showClientDashboard));
   }
 
+  ouvrirEtatMensuel(): void {
+  this.router.navigate(['/finance/etat-mensuel'], { queryParams: { vue: 'etat-mensuel' } });
+}
+
   loadMikrotikUsers(): void {
     this.isLoadingUsers = true;
     this.mikrotikService.getActiveUsers().subscribe({

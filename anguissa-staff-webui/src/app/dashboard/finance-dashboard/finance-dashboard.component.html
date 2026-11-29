@@ -1,0 +1,549 @@
+<div class="finance-container">
+  <header class="finance-header">
+    <div>
+      <div class="header-top-row">
+        <button type="button" class="btn-back" (click)="retourDashboardPrecedent()">← Retour</button>
+        <h2 *ngIf="vueActive === 'partenaires'">Dashboard Partenaires — Aperçu, Avances &amp; Traçabilité</h2>
+        <h2 *ngIf="vueActive === 'etat-mensuel'">État Mensuel — Promoteur &amp; Prestataires</h2>
+      </div>
+      <p *ngIf="vueActive === 'partenaires'">
+        Aperçu des parts mensuelles partenaires, réclamations/avances anticipées, ajustements et historique des transits
+      </p>
+      <p *ngIf="vueActive === 'etat-mensuel'">
+        Suivi des renouvellements, parts mensuelles, tarifs des packages et commissions partenaires
+      </p>
+    </div>
+
+    <div class="month-picker">
+      <label for="moisSelect">Mois comptable :</label>
+      <input
+        id="moisSelect"
+        type="month"
+        [(ngModel)]="moisSelectionne"
+        (change)="chargerResumeMensuel()"
+      />
+      <button type="button" class="btn-primary" (click)="chargerTout()">Actualiser</button>
+    </div>
+  </header>
+
+  <div *ngIf="message" class="banner" [class.error]="isError">{{ message }}</div>
+
+  <!-- ================= VUE 1 : DASHBOARD PARTENAIRES ================= -->
+  <ng-container *ngIf="vueActive === 'partenaires'">
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Part mensuelle due partenaires ({{ moisSelectionne }})</span>
+        <strong class="kpi-value">{{ getTotalPartDuePartenaires() | number : '1.0-0' }} FCFA</strong>
+        <small>{{ getApercuPartenaires().length }} partenaire(s) suivi(s)</small>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Déjà versé / Avances ({{ moisSelectionne }})</span>
+        <strong class="kpi-value">{{ getTotalDejaVersePartenaires() | number : '1.0-0' }} FCFA</strong>
+        <small>Cumul des versements enregistrés</small>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Reste à payer partenaires ({{ moisSelectionne }})</span>
+        <strong
+          class="kpi-value"
+          [class.solde-positif]="getTotalResteAPayerPartenaires() > 0"
+          [class.solde-negatif]="getTotalResteAPayerPartenaires() < 0"
+        >
+          {{ getTotalResteAPayerPartenaires() | number : '1.0-0' }} FCFA
+        </strong>
+        <small>Solde net dû après avances et ajustements</small>
+      </div>
+    </section>
+
+    <section class="card-block">
+      <div class="section-header-flex">
+        <h3>Aperçu par partenaire &amp; gestion des avances / ajustements ({{ moisSelectionne }})</h3>
+        <button
+          type="button"
+          class="btn-secondary"
+          (click)="selectionnerPrestataireHistorique(null)"
+        >
+          {{ prestataireFiltreHistoriqueId === null ? 'Tous les transits affichés' : 'Voir tous les transits' }}
+        </button>
+      </div>
+
+      <div class="partner-cards-grid">
+        <div class="partner-summary-card" *ngFor="let p of getApercuPartenaires()">
+          <div class="partner-card-top">
+            <div>
+              <h4>{{ p.prestataireNom }}</h4>
+              <span class="partner-meta">Taux : {{ p.tauxCommission }} % • {{ p.nbRenouvellements }} renouvellement(s)</span>
+            </div>
+            <button
+              type="button"
+              class="btn-secondary"
+              (click)="selectionnerPrestataireHistorique(p.prestataireId)"
+            >
+              Historique
+            </button>
+          </div>
+
+          <div class="partner-metrics-row">
+            <div>
+              <span class="metric-label">Part mensuelle due</span>
+              <strong>{{ p.partPrestataireFcfa | number : '1.0-0' }} FCFA</strong>
+            </div>
+            <div>
+              <span class="metric-label">Déjà versé</span>
+              <strong>{{ (p.montantVerseFcfa ?? 0) | number : '1.0-0' }} FCFA</strong>
+            </div>
+            <div>
+              <span class="metric-label">Reste à payer</span>
+              <strong
+                [class.solde-positif]="getResteAPayer(p) > 0"
+                [class.solde-negatif]="getResteAPayer(p) < 0"
+              >
+                {{ getResteAPayer(p) | number : '1.0-0' }} FCFA
+              </strong>
+            </div>
+          </div>
+
+          <div class="inline-ajustement">
+            <select
+              aria-label="Type de mouvement financier"
+              [(ngModel)]="getAjustementDraft(p.prestataireId).typeMouvement"
+            >
+              <option value="VERSEMENT_ANTICIPE">Avance / Versement</option>
+              <option value="AJUSTEMENT_HAUSSE">Ajustement (+)</option>
+              <option value="AJUSTEMENT_BAISSE">Correction / Retrait (-)</option>
+            </select>
+            <input
+              type="number"
+              step="100"
+              placeholder="Montant FCFA"
+              [(ngModel)]="getAjustementDraft(p.prestataireId).montant"
+            />
+            <input
+              type="text"
+              placeholder="Motif / Réf. transit"
+              [(ngModel)]="getAjustementDraft(p.prestataireId).motif"
+            />
+            <button
+              type="button"
+              class="btn-save"
+              [disabled]="savingTransitPrestataireId === p.prestataireId"
+              (click)="enregistrerTransitPartenaire(p)"
+            >
+              {{ savingTransitPrestataireId === p.prestataireId ? '...' : 'Enregistrer' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="empty col-center" *ngIf="getApercuPartenaires().length === 0">
+          Aucun partenaire configuré ou actif sur ce mois.
+        </div>
+      </div>
+    </section>
+
+    <section class="card-block">
+      <div class="section-header-flex">
+        <h3>
+          Historique des transits &amp; ajustements d'argent ({{ moisSelectionne }})
+          <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId !== null">
+            — {{ getNomPrestataire(prestataireFiltreHistoriqueId) }}
+          </span>
+        </h3>
+        <button
+          type="button"
+          class="btn-secondary"
+          *ngIf="prestataireFiltreHistoriqueId !== null"
+          (click)="selectionnerPrestataireHistorique(null)"
+        >
+          Afficher tout le mois
+        </button>
+      </div>
+
+      <div class="table-scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-left">Date / Heure</th>
+              <th class="col-left">Prestataire</th>
+              <th class="col-left">Type</th>
+              <th class="col-right">Montant</th>
+              <th class="col-right">Avant → Après (Dû)</th>
+              <th class="col-left">Motif / Traçabilité</th>
+              <th class="col-left">Auteur</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let h of getHistoriqueFiltre()">
+              <td class="col-left">{{ h.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
+              <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
+              <td class="col-right">
+                <strong [class.solde-negatif]="h.montant < 0" [class.solde-positif]="h.montant > 0">
+                  {{ h.montant | number : '1.0-0' }}
+                </strong>
+              </td>
+              <td class="col-right">
+                <span *ngIf="h.montantAvant != null && h.montantApres != null">
+                  {{ h.montantAvant | number : '1.0-0' }} → {{ h.montantApres | number : '1.0-0' }}
+                </span>
+                <span *ngIf="h.montantAvant == null || h.montantApres == null">—</span>
+              </td>
+              <td class="col-left">{{ h.motif || '—' }}</td>
+              <td class="col-left">{{ h.auteur || 'Système' }}</td>
+            </tr>
+            <tr *ngIf="getHistoriqueFiltre().length === 0">
+              <td colspan="7" class="empty col-center">Aucun transit ou ajustement enregistré pour cette sélection.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card-block">
+      <h3>Prestataires &amp; % commission mensuelle</h3>
+      <div class="prestataire-create">
+        <input type="text" placeholder="Nom prestataire" [(ngModel)]="nouveauPrestataire.nom" />
+        <input type="text" placeholder="Téléphone" [(ngModel)]="nouveauPrestataire.telephone" />
+        <input
+          type="number"
+          min="0"
+          max="100"
+          step="1"
+          placeholder="% comm."
+          [(ngModel)]="nouveauPrestataire.pourcentageCommission"
+        />
+        <button type="button" class="btn-primary" (click)="creerPrestataire()">+ Ajouter</button>
+      </div>
+
+      <div class="tarifs-scroll-wrapper">
+        <table class="data-table compact-table">
+          <thead>
+            <tr>
+              <th class="col-left">Prestataire</th>
+              <th class="col-right">Commission</th>
+              <th class="col-center">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let pr of prestataires">
+              <td class="col-left"><strong>{{ pr.nom }}</strong></td>
+              <td class="col-right">
+                <div class="inline-cell-right">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    [(ngModel)]="pr.pourcentageCommission"
+                  />
+                  <span class="unit">%</span>
+                </div>
+              </td>
+              <td class="col-center">
+                <button type="button" class="btn-save" (click)="mettreAJourPrestataire(pr)">MAJ %</button>
+              </td>
+            </tr>
+            <tr *ngIf="prestataires.length === 0">
+              <td colspan="3" class="empty col-center">Aucun prestataire enregistré.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </ng-container>
+
+  <!-- ================= VUE 2 : ÉTAT MENSUEL ================= -->
+  <ng-container *ngIf="vueActive === 'etat-mensuel'">
+    <section class="kpi-grid" *ngIf="resume">
+      <div class="kpi-card">
+        <span class="kpi-label">Total renouvellements ({{ resume.moisComptable }})</span>
+        <strong class="kpi-value">{{ resume.montantBrutTotalFcfa | number : '1.0-0' }} FCFA</strong>
+        <small>{{ resume.nbRenouvellements }} renouvellement(s)</small>
+      </div>
+      <div class="kpi-card promoteur">
+        <span class="kpi-label">Part mensuelle Promoteur</span>
+        <strong class="kpi-value">{{ resume.partPromoteurTotalFcfa | number : '1.0-0' }} FCFA</strong>
+        <small>100% clients promoteur + reste partenaires</small>
+      </div>
+      <div class="kpi-card prestataire">
+        <span class="kpi-label">Commissions Prestataires</span>
+        <strong class="kpi-value">{{ resume.partPrestatairesTotalFcfa | number : '1.0-0' }} FCFA</strong>
+        <small>{{ resume.parPrestataire.length }} partenaire(s) actif(s) sur le mois</small>
+      </div>
+    </section>
+
+    <section class="card-block" *ngIf="resume">
+      <div class="section-header-flex">
+        <h3>État mensuel par prestataire ({{ resume.moisComptable }})</h3>
+        <button
+          type="button"
+          class="btn-secondary"
+          (click)="selectionnerPrestataireHistorique(null)"
+        >
+          {{ prestataireFiltreHistoriqueId === null ? 'Tous les transits du mois' : 'Voir tous les transits' }}
+        </button>
+      </div>
+
+      <div class="table-scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-left">Prestataire</th>
+              <th class="col-center">Taux</th>
+              <th class="col-center">Renouv.</th>
+              <th class="col-right">Montant brut</th>
+              <th class="col-right">Part mensuelle due</th>
+              <th class="col-right">Déjà versé</th>
+              <th class="col-right">Reste à payer</th>
+              <th class="col-left">Versement / Ajustement</th>
+              <th class="col-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let p of resume.parPrestataire">
+              <td class="col-left"><strong>{{ p.prestataireNom }}</strong></td>
+              <td class="col-center">{{ p.tauxCommission }} %</td>
+              <td class="col-center">{{ p.nbRenouvellements }}</td>
+              <td class="col-right">{{ p.montantBrutFcfa | number : '1.0-0' }}</td>
+              <td class="col-right"><strong>{{ p.partPrestataireFcfa | number : '1.0-0' }}</strong></td>
+              <td class="col-right">{{ (p.montantVerseFcfa ?? 0) | number : '1.0-0' }}</td>
+              <td class="col-right">
+                <strong [class.solde-positif]="getResteAPayer(p) > 0" [class.solde-negatif]="getResteAPayer(p) < 0">
+                  {{ getResteAPayer(p) | number : '1.0-0' }}
+                </strong>
+              </td>
+              <td class="col-left">
+                <div class="inline-ajustement">
+                  <select
+                    aria-label="Type de mouvement financier"
+                    [(ngModel)]="getAjustementDraft(p.prestataireId).typeMouvement"
+                  >
+                    <option value="VERSEMENT_ANTICIPE">Avance / Versement</option>
+                    <option value="AJUSTEMENT_HAUSSE">Ajustement (+)</option>
+                    <option value="AJUSTEMENT_BAISSE">Correction / Retrait (-)</option>
+                  </select>
+                  <input
+                    type="number"
+                    step="100"
+                    placeholder="Montant"
+                    [(ngModel)]="getAjustementDraft(p.prestataireId).montant"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Motif / Réf. transit"
+                    [(ngModel)]="getAjustementDraft(p.prestataireId).motif"
+                  />
+                </div>
+              </td>
+              <td class="actions-cell col-center">
+                <button
+                  type="button"
+                  class="btn-save"
+                  [disabled]="savingTransitPrestataireId === p.prestataireId"
+                  (click)="enregistrerTransitPartenaire(p)"
+                >
+                  {{ savingTransitPrestataireId === p.prestataireId ? '...' : 'Valider' }}
+                </button>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  (click)="selectionnerPrestataireHistorique(p.prestataireId)"
+                >
+                  Historique
+                </button>
+              </td>
+            </tr>
+            <tr *ngIf="resume.parPrestataire.length === 0">
+              <td colspan="9" class="empty col-center">Aucun renouvellement prestataire sur ce mois.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card-block">
+      <div class="section-header-flex">
+        <h3>
+          Historique des transits &amp; ajustements d'argent ({{ moisSelectionne }})
+          <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId !== null">
+            — {{ getNomPrestataire(prestataireFiltreHistoriqueId) }}
+          </span>
+        </h3>
+        <button
+          type="button"
+          class="btn-secondary"
+          *ngIf="prestataireFiltreHistoriqueId !== null"
+          (click)="selectionnerPrestataireHistorique(null)"
+        >
+          Afficher tout le mois
+        </button>
+      </div>
+
+      <div class="table-scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-left">Date / Heure</th>
+              <th class="col-left">Prestataire</th>
+              <th class="col-left">Type</th>
+              <th class="col-right">Montant</th>
+              <th class="col-right">Avant → Après (Dû)</th>
+              <th class="col-left">Motif / Traçabilité</th>
+              <th class="col-left">Auteur</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let h of getHistoriqueFiltre()">
+              <td class="col-left">{{ h.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
+              <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
+              <td class="col-right">
+                <strong [class.solde-negatif]="h.montant < 0" [class.solde-positif]="h.montant > 0">
+                  {{ h.montant | number : '1.0-0' }}
+                </strong>
+              </td>
+              <td class="col-right">
+                <span *ngIf="h.montantAvant != null && h.montantApres != null">
+                  {{ h.montantAvant | number : '1.0-0' }} → {{ h.montantApres | number : '1.0-0' }}
+                </span>
+                <span *ngIf="h.montantAvant == null || h.montantApres == null">—</span>
+              </td>
+              <td class="col-left">{{ h.motif || '—' }}</td>
+              <td class="col-left">{{ h.auteur || 'Système' }}</td>
+            </tr>
+            <tr *ngIf="getHistoriqueFiltre().length === 0">
+              <td colspan="7" class="empty col-center">Aucun transit ou ajustement enregistré pour cette sélection.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="config-grid">
+      <div class="card-block config-card">
+        <div class="section-header-flex">
+          <h3>Tarifs des packages</h3>
+          <span class="sub-badge">{{ tarifs.length }} package(s)</span>
+        </div>
+
+        <div class="tarifs-scroll-wrapper">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th class="col-left">Package</th>
+                <th class="col-right">Tarif</th>
+                <th class="col-center">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let t of tarifs">
+                <td class="col-left"><strong>{{ t.profilOffre }}</strong></td>
+                <td class="col-right">
+                  <div class="inline-cell-right">
+                    <input type="number" min="0" step="500" [(ngModel)]="t.montantFcfa" />
+                    <span class="unit">FCFA</span>
+                  </div>
+                </td>
+                <td class="col-center">
+                  <button type="button" class="btn-save" (click)="sauvegarderTarif(t)">Enregistrer</button>
+                </td>
+              </tr>
+              <tr *ngIf="tarifs.length === 0">
+                <td colspan="3" class="empty col-center">Aucun package disponible.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-block config-card">
+        <div class="section-header-flex">
+          <h3>Prestataires &amp; % commission mensuelle</h3>
+          <span class="sub-badge">{{ prestataires.length }} prestataire(s)</span>
+        </div>
+
+        <div class="prestataire-create">
+          <input type="text" placeholder="Nom prestataire" [(ngModel)]="nouveauPrestataire.nom" />
+          <input type="text" placeholder="Téléphone" [(ngModel)]="nouveauPrestataire.telephone" />
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="1"
+            placeholder="% comm."
+            [(ngModel)]="nouveauPrestataire.pourcentageCommission"
+          />
+          <button type="button" class="btn-primary" (click)="creerPrestataire()">+ Ajouter</button>
+        </div>
+
+        <div class="tarifs-scroll-wrapper">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th class="col-left">Prestataire</th>
+                <th class="col-right">Commission</th>
+                <th class="col-center">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let pr of prestataires">
+                <td class="col-left"><strong>{{ pr.nom }}</strong></td>
+                <td class="col-right">
+                  <div class="inline-cell-right">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="1"
+                      [(ngModel)]="pr.pourcentageCommission"
+                    />
+                    <span class="unit">%</span>
+                  </div>
+                </td>
+                <td class="col-center">
+                  <button type="button" class="btn-save" (click)="mettreAJourPrestataire(pr)">MAJ %</button>
+                </td>
+              </tr>
+              <tr *ngIf="prestataires.length === 0">
+                <td colspan="3" class="empty col-center">Aucun prestataire enregistré.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="card-block" *ngIf="resume">
+      <h3>Journal des renouvellements du mois ({{ resume.moisComptable }})</h3>
+      <div class="table-scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-left">Date</th>
+              <th class="col-left">Client</th>
+              <th class="col-center">Origine</th>
+              <th class="col-left">Prestataire</th>
+              <th class="col-left">Package</th>
+              <th class="col-right">Montant</th>
+              <th class="col-right">Part Prestataire</th>
+              <th class="col-right">Part Promoteur</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let m of resume.mouvements">
+              <td class="col-left">{{ m.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="col-left">{{ m.clientNom }}</td>
+              <td class="col-center">{{ m.sourceType }}</td>
+              <td class="col-left">{{ m.prestataireNom || '—' }}</td>
+              <td class="col-left">{{ m.profilOffre }}</td>
+              <td class="col-right">{{ m.montantBrutFcfa | number : '1.0-0' }}</td>
+              <td class="col-right">{{ m.partPrestataireFcfa | number : '1.0-0' }}</td>
+              <td class="col-right"><strong>{{ m.partPromoteurFcfa | number : '1.0-0' }}</strong></td>
+            </tr>
+            <tr *ngIf="resume.mouvements.length === 0">
+              <td colspan="8" class="empty col-center">Aucun renouvellement enregistré pour ce mois.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </ng-container>
+</div>

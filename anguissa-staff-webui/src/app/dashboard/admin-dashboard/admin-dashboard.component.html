@@ -34,7 +34,7 @@
         <p>Aperçu en temps réel de votre réseau et de la gestion du personnel - {{ currentDate | date:'dd MMMM yyyy' }}</p>
       </div>
       <div class="quick-actions">
-        <button type="button" class="btn-action primary">+ Créer un Ticket Hotspot</button>
+        <button type="button" class="btn-action primary" (click)="ouvrirEtatMensuel()">Finance</button>
         <button type="button" (click)="onRegister()" class="btn-action secondary">Register</button>
         <button type="button" (click)="onManageClients()" class="btn-action secondary">
           {{ showClientDashboard ? 'Retour Vue Réseau' : 'Gérer les Clients' }}

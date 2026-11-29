@@ -3,8 +3,6 @@ package com.anguissago.staffapi.models;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import org.hibernate.annotations.CreationTimestamp;
-
 import com.fasterxml.jackson.annotation.JsonBackReference;
 
 import jakarta.persistence.Column;
@@ -15,42 +13,73 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "ABONNEMENT")
+@Table(name = "ABONNEMENTS")
 public class AbonnementEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "ID", columnDefinition = "NUMBER")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "abonnement_seq")
+    @SequenceGenerator(name = "abonnement_seq", sequenceName = "ABONNEMENTS_SEQ", allocationSize = 1)
     private Long id;
-
-    @CreationTimestamp
-    @Column(name = "DATE_CREATION", nullable = false, updatable = false, columnDefinition = "TIMESTAMP")
-    private LocalDateTime dateCreation;
-
-    @Column(name = "PROFIL_OFFRE", length = 60, columnDefinition = "VARCHAR2(60)")
-    private String profilOffre;
-
-    @Column(name = "ACTIVATION", columnDefinition = "TIMESTAMP")
-    private LocalDateTime activation;
-
-    @Column(name = "EXPIRATION", columnDefinition = "TIMESTAMP")
-    private LocalDateTime expiration;
-
-    @Column(name = "COMMENTAIRE", length = 180, columnDefinition = "VARCHAR2(180)")
-    private String commentaire;
-
-    @Column(name = "PUISSANCE_SIGNAL", precision = 6, scale = 2, columnDefinition = "NUMBER(6,2)")
-    private BigDecimal puissanceSignal;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "CLIENT_ID", nullable = false)
     @JsonBackReference
     private ClientEntity client;
 
-    public AbonnementEntity() {
+    @Column(name = "PROFIL_OFFRE", nullable = false, length = 60)
+    private String profilOffre;
+
+    @Column(name = "ACTIVATION")
+    private LocalDateTime activation;
+
+    @Column(name = "EXPIRATION")
+    private LocalDateTime expiration;
+
+    @Column(name = "PUISSANCE_SIGNAL", precision = 8, scale = 2)
+    private BigDecimal puissanceSignal;
+
+    @Column(name = "COMMENTAIRE", length = 180)
+    private String commentaire;
+
+    @Column(name = "MONTANT_PACKAGE", precision = 12, scale = 2)
+    private BigDecimal montantPackage;
+
+    @Column(name = "PART_PRESTATAIRE", precision = 12, scale = 2)
+    private BigDecimal partPrestataire;
+
+    @Column(name = "PART_PROMOTEUR", precision = 12, scale = 2)
+    private BigDecimal partPromoteur;
+
+    @Column(name = "DATE_CREATION", updatable = false)
+    private LocalDateTime dateCreation;
+
+    @Column(name = "DATE_MISE_A_JOUR")
+    private LocalDateTime dateMiseAJour;
+
+    @PrePersist
+    protected void onCreate() {
+        LocalDateTime now = LocalDateTime.now();
+        if (this.dateCreation == null) {
+            this.dateCreation = now;
+        }
+        this.dateMiseAJour = now;
+        if (this.profilOffre == null || this.profilOffre.isBlank()) {
+            this.profilOffre = "Starter";
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.dateMiseAJour = LocalDateTime.now();
+        if (this.profilOffre == null || this.profilOffre.isBlank()) {
+            this.profilOffre = "Starter";
+        }
     }
 
     public Long getId() {
@@ -61,12 +90,20 @@ public class AbonnementEntity {
         this.id = id;
     }
 
-    public LocalDateTime getDateCreation() {
-        return dateCreation;
+    public ClientEntity getClient() {
+        return client;
     }
 
-    public void setDateCreation(LocalDateTime dateCreation) {
-        this.dateCreation = dateCreation;
+    public void setClient(ClientEntity client) {
+        this.client = client;
+    }
+
+    public String getProfilOffre() {
+        return profilOffre;
+    }
+
+    public void setProfilOffre(String profilOffre) {
+        this.profilOffre = profilOffre;
     }
 
     public LocalDateTime getActivation() {
@@ -85,14 +122,6 @@ public class AbonnementEntity {
         this.expiration = expiration;
     }
 
-    public String getCommentaire() {
-        return commentaire;
-    }
-
-    public void setCommentaire(String commentaire) {
-        this.commentaire = commentaire;
-    }
-
     public BigDecimal getPuissanceSignal() {
         return puissanceSignal;
     }
@@ -101,26 +130,51 @@ public class AbonnementEntity {
         this.puissanceSignal = puissanceSignal;
     }
 
-    public ClientEntity getClient() {
-        return client;
+    public String getCommentaire() {
+        return commentaire;
     }
 
-    public void setClient(ClientEntity client) {
-        this.client = client;
+    public void setCommentaire(String commentaire) {
+        this.commentaire = commentaire;
     }
 
-    /**
-     * @return String return the profilOffre
-     */
-    public String getProfilOffre() {
-        return profilOffre;
+    public BigDecimal getMontantPackage() {
+        return montantPackage;
     }
 
-    /**
-     * @param profilOffre the profilOffre to set
-     */
-    public void setProfilOffre(String profilOffre) {
-        this.profilOffre = profilOffre;
+    public void setMontantPackage(BigDecimal montantPackage) {
+        this.montantPackage = montantPackage;
     }
 
+    public BigDecimal getPartPrestataire() {
+        return partPrestataire;
+    }
+
+    public void setPartPrestataire(BigDecimal partPrestataire) {
+        this.partPrestataire = partPrestataire;
+    }
+
+    public BigDecimal getPartPromoteur() {
+        return partPromoteur;
+    }
+
+    public void setPartPromoteur(BigDecimal partPromoteur) {
+        this.partPromoteur = partPromoteur;
+    }
+
+    public LocalDateTime getDateCreation() {
+        return dateCreation;
+    }
+
+    public void setDateCreation(LocalDateTime dateCreation) {
+        this.dateCreation = dateCreation;
+    }
+
+    public LocalDateTime getDateMiseAJour() {
+        return dateMiseAJour;
+    }
+
+    public void setDateMiseAJour(LocalDateTime dateMiseAJour) {
+        this.dateMiseAJour = dateMiseAJour;
+    }
 }

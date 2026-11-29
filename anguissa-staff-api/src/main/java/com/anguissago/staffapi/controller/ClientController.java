@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -23,12 +24,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.anguissago.staffapi.models.AbonnementEntity;
 import com.anguissago.staffapi.models.ClientEntity;
 import com.anguissago.staffapi.repository.AbonnementRepository;
 import com.anguissago.staffapi.repository.ClientRepository;
+import com.anguissago.staffapi.repository.PrestataireRepository;
 import com.anguissago.staffapi.service.MikroTikService;
 import com.anguissago.staffapi.service.MikroTikService.MikrotikActionResult;
 import com.anguissago.staffapi.service.MikroTikService.MikrotikHotspotUser;
@@ -39,8 +42,7 @@ import com.anguissago.staffapi.service.WahaNotificationService;
 @CrossOrigin(origins = "*", maxAge = 3600)
 public class ClientController {
 
-    private static final DateTimeFormatter COMMENT_DATE_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter COMMENT_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final List<DateTimeFormatter> COMMENT_EXPIRATION_FORMATTERS = List.of(
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
@@ -51,26 +53,37 @@ public class ClientController {
             DateTimeFormatter.ofPattern("MMM/d/yyyy HH:mm:ss", Locale.ENGLISH),
             DateTimeFormatter.ofPattern("MMM/d/yyyy HH:mm:ss", Locale.FRENCH),
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"),
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
-    );
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
 
-    private static final List<String> DEFAULT_PROFILES =
-            List.of("Starter", "Medium", "Large", "Extra-Large");
+    private static final List<String> DEFAULT_PROFILES = List.of("Starter", "Medium", "Large", "Extra-Large");
 
     private final ClientRepository clientRepository;
     private final AbonnementRepository abonnementRepository;
+    private final PrestataireRepository prestataireRepository;
     private final MikroTikService mikroTikService;
     private final WahaNotificationService wahaNotificationService;
 
     public ClientController(
             ClientRepository clientRepository,
             AbonnementRepository abonnementRepository,
+            PrestataireRepository prestataireRepository,
             MikroTikService mikroTikService,
             WahaNotificationService wahaNotificationService) {
         this.clientRepository = clientRepository;
         this.abonnementRepository = abonnementRepository;
+        this.prestataireRepository = prestataireRepository;
         this.mikroTikService = mikroTikService;
         this.wahaNotificationService = wahaNotificationService;
+    }
+
+    private record PreservedClientMeta(
+            String macAdresse,
+            String mikrotikId,
+            String telephone,
+            String nom,
+            String positionGps,
+            String sourceType,
+            Long prestataireId) {
     }
 
     public static class CreateClientWithAbonnementRequest {
@@ -80,34 +93,117 @@ public class ClientController {
         private String macAdresse;
         private String email;
         private String positionGps;
+        private String sourceType;
+        private Long prestataireId;
         private String profilOffre;
         private LocalDateTime activation;
         private LocalDateTime expiration;
         private String commentaire;
         private BigDecimal puissanceSignal;
 
-        public String getNom() { return nom; }
-        public void setNom(String nom) { this.nom = nom; }
-        public String getPrenom() { return prenom; }
-        public void setPrenom(String prenom) { this.prenom = prenom; }
-        public String getTelephone() { return telephone; }
-        public void setTelephone(String telephone) { this.telephone = telephone; }
-        public String getMacAdresse() { return macAdresse; }
-        public void setMacAdresse(String macAdresse) { this.macAdresse = macAdresse; }
-        public String getEmail() { return email; }
-        public void setEmail(String email) { this.email = email; }
-        public String getPositionGps() { return positionGps; }
-        public void setPositionGps(String positionGps) { this.positionGps = positionGps; }
-        public String getProfilOffre() { return profilOffre; }
-        public void setProfilOffre(String profilOffre) { this.profilOffre = profilOffre; }
-        public LocalDateTime getActivation() { return activation; }
-        public void setActivation(LocalDateTime activation) { this.activation = activation; }
-        public LocalDateTime getExpiration() { return expiration; }
-        public void setExpiration(LocalDateTime expiration) { this.expiration = expiration; }
-        public String getCommentaire() { return commentaire; }
-        public void setCommentaire(String commentaire) { this.commentaire = commentaire; }
-        public BigDecimal getPuissanceSignal() { return puissanceSignal; }
-        public void setPuissanceSignal(BigDecimal puissanceSignal) { this.puissanceSignal = puissanceSignal; }
+        public String getNom() {
+            return nom;
+        }
+
+        public void setNom(String nom) {
+            this.nom = nom;
+        }
+
+        public String getPrenom() {
+            return prenom;
+        }
+
+        public void setPrenom(String prenom) {
+            this.prenom = prenom;
+        }
+
+        public String getTelephone() {
+            return telephone;
+        }
+
+        public void setTelephone(String telephone) {
+            this.telephone = telephone;
+        }
+
+        public String getMacAdresse() {
+            return macAdresse;
+        }
+
+        public void setMacAdresse(String macAdresse) {
+            this.macAdresse = macAdresse;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public void setEmail(String email) {
+            this.email = email;
+        }
+
+        public String getPositionGps() {
+            return positionGps;
+        }
+
+        public void setPositionGps(String positionGps) {
+            this.positionGps = positionGps;
+        }
+
+        public String getSourceType() {
+            return sourceType;
+        }
+
+        public void setSourceType(String sourceType) {
+            this.sourceType = sourceType;
+        }
+
+        public Long getPrestataireId() {
+            return prestataireId;
+        }
+
+        public void setPrestataireId(Long prestataireId) {
+            this.prestataireId = prestataireId;
+        }
+
+        public String getProfilOffre() {
+            return profilOffre;
+        }
+
+        public void setProfilOffre(String profilOffre) {
+            this.profilOffre = profilOffre;
+        }
+
+        public LocalDateTime getActivation() {
+            return activation;
+        }
+
+        public void setActivation(LocalDateTime activation) {
+            this.activation = activation;
+        }
+
+        public LocalDateTime getExpiration() {
+            return expiration;
+        }
+
+        public void setExpiration(LocalDateTime expiration) {
+            this.expiration = expiration;
+        }
+
+        public String getCommentaire() {
+            return commentaire;
+        }
+
+        public void setCommentaire(String commentaire) {
+            this.commentaire = commentaire;
+        }
+
+        public BigDecimal getPuissanceSignal() {
+            return puissanceSignal;
+        }
+
+        public void setPuissanceSignal(BigDecimal puissanceSignal) {
+            this.puissanceSignal = puissanceSignal;
+        }
     }
 
     public static class UpdateClientRequest {
@@ -117,22 +213,81 @@ public class ClientController {
         private String macAdresse;
         private String email;
         private String positionGps;
+        private String sourceType;
+        private Long prestataireId;
         private BigDecimal puissanceSignal;
 
-        public String getNom() { return nom; }
-        public void setNom(String nom) { this.nom = nom; }
-        public String getPrenom() { return prenom; }
-        public void setPrenom(String prenom) { this.prenom = prenom; }
-        public String getTelephone() { return telephone; }
-        public void setTelephone(String telephone) { this.telephone = telephone; }
-        public String getMacAdresse() { return macAdresse; }
-        public void setMacAdresse(String macAdresse) { this.macAdresse = macAdresse; }
-        public String getEmail() { return email; }
-        public void setEmail(String email) { this.email = email; }
-        public String getPositionGps() { return positionGps; }
-        public void setPositionGps(String positionGps) { this.positionGps = positionGps; }
-        public BigDecimal getPuissanceSignal() { return puissanceSignal; }
-        public void setPuissanceSignal(BigDecimal puissanceSignal) { this.puissanceSignal = puissanceSignal; }
+        public String getNom() {
+            return nom;
+        }
+
+        public void setNom(String nom) {
+            this.nom = nom;
+        }
+
+        public String getPrenom() {
+            return prenom;
+        }
+
+        public void setPrenom(String prenom) {
+            this.prenom = prenom;
+        }
+
+        public String getTelephone() {
+            return telephone;
+        }
+
+        public void setTelephone(String telephone) {
+            this.telephone = telephone;
+        }
+
+        public String getMacAdresse() {
+            return macAdresse;
+        }
+
+        public void setMacAdresse(String macAdresse) {
+            this.macAdresse = macAdresse;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public void setEmail(String email) {
+            this.email = email;
+        }
+
+        public String getPositionGps() {
+            return positionGps;
+        }
+
+        public void setPositionGps(String positionGps) {
+            this.positionGps = positionGps;
+        }
+
+        public String getSourceType() {
+            return sourceType;
+        }
+
+        public void setSourceType(String sourceType) {
+            this.sourceType = sourceType;
+        }
+
+        public Long getPrestataireId() {
+            return prestataireId;
+        }
+
+        public void setPrestataireId(Long prestataireId) {
+            this.prestataireId = prestataireId;
+        }
+
+        public BigDecimal getPuissanceSignal() {
+            return puissanceSignal;
+        }
+
+        public void setPuissanceSignal(BigDecimal puissanceSignal) {
+            this.puissanceSignal = puissanceSignal;
+        }
     }
 
     public static class MikroTikLoginSyncRequest {
@@ -146,24 +301,77 @@ public class ClientController {
         private String server;
         private Boolean disabled;
 
-        public String getMikrotikId() { return mikrotikId; }
-        public void setMikrotikId(String mikrotikId) { this.mikrotikId = mikrotikId; }
-        public String getUsername() { return username; }
-        public void setUsername(String username) { this.username = username; }
-        public String getMacAdresse() { return macAdresse; }
-        public void setMacAdresse(String macAdresse) { this.macAdresse = macAdresse; }
-        public String getProfilOffre() { return profilOffre; }
-        public void setProfilOffre(String profilOffre) { this.profilOffre = profilOffre; }
-        public String getEmail() { return email; }
-        public void setEmail(String email) { this.email = email; }
-        public String getCommentaire() { return commentaire; }
-        public void setCommentaire(String commentaire) { this.commentaire = commentaire; }
-        public String getIpAddress() { return ipAddress; }
-        public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }
-        public String getServer() { return server; }
-        public void setServer(String server) { this.server = server; }
-        public Boolean getDisabled() { return disabled; }
-        public void setDisabled(Boolean disabled) { this.disabled = disabled; }
+        public String getMikrotikId() {
+            return mikrotikId;
+        }
+
+        public void setMikrotikId(String mikrotikId) {
+            this.mikrotikId = mikrotikId;
+        }
+
+        public String getUsername() {
+            return username;
+        }
+
+        public void setUsername(String username) {
+            this.username = username;
+        }
+
+        public String getMacAdresse() {
+            return macAdresse;
+        }
+
+        public void setMacAdresse(String macAdresse) {
+            this.macAdresse = macAdresse;
+        }
+
+        public String getProfilOffre() {
+            return profilOffre;
+        }
+
+        public void setProfilOffre(String profilOffre) {
+            this.profilOffre = profilOffre;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public void setEmail(String email) {
+            this.email = email;
+        }
+
+        public String getCommentaire() {
+            return commentaire;
+        }
+
+        public void setCommentaire(String commentaire) {
+            this.commentaire = commentaire;
+        }
+
+        public String getIpAddress() {
+            return ipAddress;
+        }
+
+        public void setIpAddress(String ipAddress) {
+            this.ipAddress = ipAddress;
+        }
+
+        public String getServer() {
+            return server;
+        }
+
+        public void setServer(String server) {
+            this.server = server;
+        }
+
+        public Boolean getDisabled() {
+            return disabled;
+        }
+
+        public void setDisabled(Boolean disabled) {
+            this.disabled = disabled;
+        }
     }
 
     @GetMapping("/profiles")
@@ -189,12 +397,65 @@ public class ClientController {
             List<String> profiles = mikroTikService.getHotspotUserProfiles();
             return ResponseEntity.ok(Map.of(
                     "count", profiles.size(),
-                    "profiles", profiles
-            ));
+                    "profiles", profiles));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
-                    "error", e.getMessage()
-            ));
+                    "error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/import-mikrotik")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @Transactional
+    public ResponseEntity<?> importFullFromMikroTik(
+            @RequestParam(name = "purge", defaultValue = "true") boolean purge) {
+        try {
+            List<MikrotikHotspotUser> users = mikroTikService.getAllHotspotUsers();
+            if (users == null) {
+                users = List.of();
+            }
+
+            List<PreservedClientMeta> preservedMetas = new ArrayList<>();
+            if (purge) {
+                List<ClientEntity> currentClients = clientRepository.findAllWithAbonnements();
+                for (ClientEntity c : currentClients) {
+                    preservedMetas.add(new PreservedClientMeta(
+                            c.getMacAdresse(),
+                            c.getMikrotikId(),
+                            c.getTelephone(),
+                            c.getNom(),
+                            c.getPositionGps(),
+                            c.getSourceType(),
+                            c.getPrestataireId()));
+                }
+                abonnementRepository.deleteAllInBatch();
+                clientRepository.deleteAllInBatch();
+                abonnementRepository.flush();
+                clientRepository.flush();
+            }
+
+            List<ClientEntity> existingClients = purge
+                    ? new ArrayList<>()
+                    : clientRepository.findAllWithAbonnements();
+
+            int createdCount = 0;
+            int updatedCount = 0;
+            int skippedCount = 0;
+            Map<String, Object> resultCounts = upsertHotspotUsers(
+                    users, existingClients, preservedMetas, createdCount, updatedCount, skippedCount);
+
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("status", "IMPORT_COMPLETED");
+            summary.put("purged", purge);
+            summary.put("totalMikrotikUsers", users.size());
+            summary.put("created", resultCounts.get("created"));
+            summary.put("updated", resultCounts.get("updated"));
+            summary.put("unchanged", resultCounts.get("skipped"));
+            return ResponseEntity.ok(summary);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
+                    "message", "Erreur lors de l'import complet depuis MikroTik.",
+                    "error", e.getMessage()));
         }
     }
 
@@ -209,159 +470,233 @@ public class ClientController {
             }
 
             List<ClientEntity> existingClients = clientRepository.findAllWithAbonnements();
-            int createdCount = 0;
-            int updatedCount = 0;
-            int skippedCount = 0;
-
-            for (MikrotikHotspotUser mtUser : users) {
-                String cleanMac = (mtUser.macAddress() != null && !mtUser.macAddress().isBlank())
-                        ? truncate(mtUser.macAddress().trim().toUpperCase(), 30)
-                        : null;
-                String cleanMtId = (mtUser.id() != null && !mtUser.id().isBlank())
-                        ? truncate(mtUser.id().trim(), 32)
-                        : null;
-                ParsedIdentity identity = parseIdentityFromFields(
-                        mtUser.email(), mtUser.comment(), mtUser.name(), cleanMac);
-
-                if (cleanMac == null && cleanMtId == null
-                        && (mtUser.name() == null || mtUser.name().isBlank())) {
-                    skippedCount++;
-                    continue;
-                }
-
-                ClientEntity matched = findMatchingClient(existingClients, cleanMac, cleanMtId, identity);
-                String cleanEmail = normalizeNullableEmail(mtUser.email());
-
-                if (matched != null) {
-                    boolean changed = false;
-                    if (cleanMtId != null && !cleanMtId.equals(matched.getMikrotikId())) {
-                        matched.setMikrotikId(cleanMtId);
-                        changed = true;
-                    }
-                    if (cleanMac != null && !cleanMac.equalsIgnoreCase(matched.getMacAdresse())) {
-                        matched.setMacAdresse(cleanMac);
-                        changed = true;
-                    }
-                    if (!Boolean.valueOf(mtUser.disabled()).equals(matched.getDisabled())) {
-                        matched.setDisabled(mtUser.disabled());
-                        changed = true;
-                    }
-                    if ((matched.getEmail() == null || matched.getEmail().isBlank())
-                            && cleanEmail != null
-                            && !isEmailAlreadyUsed(cleanEmail, matched.getId())) {
-                        matched.setEmail(cleanEmail);
-                        changed = true;
-                    }
-                    if ((matched.getTelephone() == null || matched.getTelephone().isBlank() || "0".equals(matched.getTelephone()))
-                            && identity.telephone() != null && !identity.telephone().isBlank() && !"0".equals(identity.telephone())) {
-                        matched.setTelephone(truncate(identity.telephone(), 40));
-                        changed = true;
-                    }
-
-                    AbonnementEntity dernierAbo = findDernierAbonnement(matched);
-                    if (dernierAbo != null) {
-                        String rawComment = mtUser.comment();
-                        String normalizedComment = (rawComment != null && !rawComment.isBlank())
-                                ? truncate(rawComment.trim(), 180)
-                                : null;
-                        LocalDateTime parsedExpiration = parseExpirationFromComment(normalizedComment);
-
-                        boolean aboChanged = false;
-                        if ((normalizedComment == null && dernierAbo.getCommentaire() != null)
-                                || (normalizedComment != null && !normalizedComment.equals(dernierAbo.getCommentaire()))) {
-                            dernierAbo.setCommentaire(normalizedComment);
-                            aboChanged = true;
-                        }
-                        if ((parsedExpiration == null && dernierAbo.getExpiration() != null)
-                                || (parsedExpiration != null && !parsedExpiration.equals(dernierAbo.getExpiration()))) {
-                            dernierAbo.setExpiration(parsedExpiration);
-                            if (parsedExpiration != null
-                                    && (dernierAbo.getActivation() == null || dernierAbo.getActivation().isAfter(parsedExpiration))) {
-                                dernierAbo.setActivation(LocalDateTime.now());
-                            }
-                            aboChanged = true;
-                        }
-                        if (mtUser.profile() != null && !mtUser.profile().isBlank()) {
-                            String normalizedProfile = truncate(normalizeProfilOffre(mtUser.profile()), 60);
-                            if (!normalizedProfile.equals(dernierAbo.getProfilOffre())) {
-                                dernierAbo.setProfilOffre(normalizedProfile);
-                                aboChanged = true;
-                            }
-                        }
-                        if (aboChanged) {
-                            abonnementRepository.save(dernierAbo);
-                            changed = true;
-                        }
-                    }
-
-                    if (changed) {
-                        clientRepository.save(matched);
-                        updatedCount++;
-                    } else {
-                        skippedCount++;
-                    }
-                } else {
-                    String candidateEmail = cleanEmail;
-                    if (candidateEmail != null && isEmailAlreadyUsed(candidateEmail, null)) {
-                        candidateEmail = null;
-                    }
-
-                    ClientEntity nouveauClient = new ClientEntity();
-                    nouveauClient.setNom(truncate(identity.nom(), 120));
-                    nouveauClient.setPrenom(truncate(identity.prenom(), 120));
-                    nouveauClient.setTelephone(truncate(identity.telephone(), 40));
-                    nouveauClient.setMacAdresse(cleanMac);
-                    nouveauClient.setMikrotikId(cleanMtId);
-                    nouveauClient.setPositionGps(null);
-                    nouveauClient.setEmail(candidateEmail);
-                    nouveauClient.setDisabled(mtUser.disabled());
-
-                    LocalDateTime activationDate = LocalDateTime.now();
-                    LocalDateTime parsedExpiration = parseExpirationFromComment(mtUser.comment());
-                    LocalDateTime expirationDate = parsedExpiration != null
-                            ? parsedExpiration
-                            : activationDate.plusDays(30);
-                    String profilNormalise = truncate(normalizeProfilOffre(mtUser.profile()), 60);
-
-                    AbonnementEntity abonnement = new AbonnementEntity();
-                    abonnement.setProfilOffre(profilNormalise);
-                    abonnement.setActivation(activationDate);
-                    abonnement.setExpiration(expirationDate);
-                    abonnement.setPuissanceSignal(null);
-                    abonnement.setCommentaire(truncate(
-                            (mtUser.comment() != null && !mtUser.comment().isBlank())
-                                    ? mtUser.comment().trim()
-                                    : "Import sync MikroTik",
-                            180
-                    ));
-                    nouveauClient.addAbonnement(abonnement);
-
-                    try {
-                        ClientEntity saved = clientRepository.save(nouveauClient);
-                        existingClients.add(saved);
-                        createdCount++;
-                    } catch (DataIntegrityViolationException ex) {
-                        nouveauClient.setEmail(null);
-                        ClientEntity savedFallback = clientRepository.save(nouveauClient);
-                        existingClients.add(savedFallback);
-                        createdCount++;
-                    }
-                }
-            }
+            Map<String, Object> resultCounts = upsertHotspotUsers(
+                    users, existingClients, List.of(), 0, 0, 0);
 
             Map<String, Object> summary = new LinkedHashMap<>();
             summary.put("status", "SYNC_COMPLETED");
             summary.put("totalMikrotikUsers", users.size());
-            summary.put("created", createdCount);
-            summary.put("updated", updatedCount);
-            summary.put("unchanged", skippedCount);
+            summary.put("created", resultCounts.get("created"));
+            summary.put("updated", resultCounts.get("updated"));
+            summary.put("unchanged", resultCounts.get("skipped"));
             return ResponseEntity.ok(summary);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
                     "message", "Erreur lors de la synchronisation globale avec MikroTik.",
-                    "error", e.getMessage()
-            ));
+                    "error", e.getMessage()));
         }
+    }
+
+    private Map<String, Object> upsertHotspotUsers(
+            List<MikrotikHotspotUser> users,
+            List<ClientEntity> existingClients,
+            List<PreservedClientMeta> preservedMetas,
+            int initialCreated,
+            int initialUpdated,
+            int initialSkipped) {
+
+        int createdCount = initialCreated;
+        int updatedCount = initialUpdated;
+        int skippedCount = initialSkipped;
+
+        for (MikrotikHotspotUser mtUser : users) {
+            String cleanMac = (mtUser.macAddress() != null && !mtUser.macAddress().isBlank())
+                    ? truncate(mtUser.macAddress().trim().toUpperCase(), 30)
+                    : null;
+            String cleanMtId = (mtUser.id() != null && !mtUser.id().isBlank())
+                    ? truncate(mtUser.id().trim(), 32)
+                    : null;
+            ParsedIdentity identity = parseIdentityFromFields(
+                    mtUser.email(), mtUser.comment(), mtUser.name(), cleanMac);
+
+            if (cleanMac == null && cleanMtId == null
+                    && (mtUser.name() == null || mtUser.name().isBlank())) {
+                skippedCount++;
+                continue;
+            }
+
+            ClientEntity matched = findMatchingClient(existingClients, cleanMac, cleanMtId, identity);
+            String cleanEmail = normalizeNullableEmail(mtUser.email());
+
+            if (matched != null) {
+                boolean changed = false;
+                if (cleanMtId != null && !cleanMtId.equals(matched.getMikrotikId())) {
+                    matched.setMikrotikId(cleanMtId);
+                    changed = true;
+                }
+                if (cleanMac != null && !cleanMac.equalsIgnoreCase(matched.getMacAdresse())) {
+                    matched.setMacAdresse(cleanMac);
+                    changed = true;
+                }
+                if (!Boolean.valueOf(mtUser.disabled()).equals(matched.getDisabled())) {
+                    matched.setDisabled(mtUser.disabled());
+                    changed = true;
+                }
+                if ((matched.getEmail() == null || matched.getEmail().isBlank())
+                        && cleanEmail != null
+                        && !isEmailAlreadyUsed(cleanEmail, matched.getId())) {
+                    matched.setEmail(cleanEmail);
+                    changed = true;
+                }
+                if ((matched.getTelephone() == null || matched.getTelephone().isBlank()
+                        || "0".equals(matched.getTelephone()))
+                        && identity.telephone() != null && !identity.telephone().isBlank()
+                        && !"0".equals(identity.telephone())) {
+                    matched.setTelephone(truncate(identity.telephone(), 40));
+                    changed = true;
+                }
+                if (matched.getSourceType() == null || matched.getSourceType().isBlank()) {
+                    matched.setSourceType("PROMOTEUR");
+                    changed = true;
+                }
+
+                AbonnementEntity dernierAbo = findDernierAbonnement(matched);
+                if (dernierAbo != null) {
+                    String rawComment = mtUser.comment();
+                    String normalizedComment = (rawComment != null && !rawComment.isBlank())
+                            ? truncate(rawComment.trim(), 180)
+                            : null;
+                    LocalDateTime parsedExpiration = parseExpirationFromComment(normalizedComment);
+
+                    boolean aboChanged = false;
+                    if ((normalizedComment == null && dernierAbo.getCommentaire() != null)
+                            || (normalizedComment != null && !normalizedComment.equals(dernierAbo.getCommentaire()))) {
+                        dernierAbo.setCommentaire(normalizedComment);
+                        aboChanged = true;
+                    }
+                    if ((parsedExpiration == null && dernierAbo.getExpiration() != null)
+                            || (parsedExpiration != null && !parsedExpiration.equals(dernierAbo.getExpiration()))) {
+                        dernierAbo.setExpiration(parsedExpiration);
+                        if (parsedExpiration != null
+                                && (dernierAbo.getActivation() == null
+                                        || dernierAbo.getActivation().isAfter(parsedExpiration))) {
+                            dernierAbo.setActivation(LocalDateTime.now());
+                        }
+                        aboChanged = true;
+                    }
+                    if (mtUser.profile() != null && !mtUser.profile().isBlank()) {
+                        String normalizedProfile = truncate(normalizeProfilOffre(mtUser.profile()), 60);
+                        if (!normalizedProfile.equals(dernierAbo.getProfilOffre())) {
+                            dernierAbo.setProfilOffre(normalizedProfile);
+                            aboChanged = true;
+                        }
+                    }
+                    if (aboChanged) {
+                        abonnementRepository.save(dernierAbo);
+                        changed = true;
+                    }
+                }
+
+                if (changed) {
+                    clientRepository.save(matched);
+                    updatedCount++;
+                } else {
+                    skippedCount++;
+                }
+            } else {
+                String candidateEmail = cleanEmail;
+                if (candidateEmail != null && isEmailAlreadyUsed(candidateEmail, null)) {
+                    candidateEmail = null;
+                }
+
+                PreservedClientMeta preserved = findPreservedMeta(preservedMetas, cleanMac, cleanMtId, identity);
+                String resolvedSourceType = "PROMOTEUR";
+                Long resolvedPrestataireId = null;
+                String resolvedGps = null;
+
+                if (preserved != null) {
+                    resolvedGps = preserved.positionGps();
+                    if ("PRESTATAIRE".equalsIgnoreCase(preserved.sourceType())
+                            && preserved.prestataireId() != null
+                            && prestataireRepository.existsById(preserved.prestataireId())) {
+                        resolvedSourceType = "PRESTATAIRE";
+                        resolvedPrestataireId = preserved.prestataireId();
+                    }
+                }
+
+                ClientEntity nouveauClient = new ClientEntity();
+                nouveauClient.setNom(truncate(identity.nom(), 120));
+                nouveauClient.setPrenom(truncate(identity.prenom(), 120));
+                nouveauClient.setTelephone(truncate(identity.telephone(), 40));
+                nouveauClient.setMacAdresse(cleanMac);
+                nouveauClient.setMikrotikId(cleanMtId);
+                nouveauClient.setPositionGps(resolvedGps);
+                nouveauClient.setEmail(candidateEmail);
+                nouveauClient.setDisabled(mtUser.disabled());
+                nouveauClient.setSourceType(resolvedSourceType);
+                nouveauClient.setPrestataireId(resolvedPrestataireId);
+
+                LocalDateTime activationDate = LocalDateTime.now();
+                LocalDateTime parsedExpiration = parseExpirationFromComment(mtUser.comment());
+                LocalDateTime expirationDate = parsedExpiration != null
+                        ? parsedExpiration
+                        : activationDate.plusDays(30);
+                String profilNormalise = truncate(normalizeProfilOffre(mtUser.profile()), 60);
+
+                AbonnementEntity abonnement = new AbonnementEntity();
+                abonnement.setProfilOffre(profilNormalise);
+                abonnement.setActivation(activationDate);
+                abonnement.setExpiration(expirationDate);
+                abonnement.setPuissanceSignal(null);
+                abonnement.setCommentaire(truncate(
+                        (mtUser.comment() != null && !mtUser.comment().isBlank())
+                                ? mtUser.comment().trim()
+                                : "Import sync MikroTik",
+                        180));
+                nouveauClient.addAbonnement(abonnement);
+
+                try {
+                    ClientEntity saved = clientRepository.save(nouveauClient);
+                    existingClients.add(saved);
+                    createdCount++;
+                } catch (DataIntegrityViolationException ex) {
+                    nouveauClient.setEmail(null);
+                    ClientEntity savedFallback = clientRepository.save(nouveauClient);
+                    existingClients.add(savedFallback);
+                    createdCount++;
+                }
+            }
+        }
+
+        Map<String, Object> counts = new HashMap<>();
+        counts.put("created", createdCount);
+        counts.put("updated", updatedCount);
+        counts.put("skipped", skippedCount);
+        return counts;
+    }
+
+    private PreservedClientMeta findPreservedMeta(
+            List<PreservedClientMeta> preservedMetas,
+            String cleanMac,
+            String cleanMtId,
+            ParsedIdentity identity) {
+        if (preservedMetas == null || preservedMetas.isEmpty()) {
+            return null;
+        }
+        for (PreservedClientMeta meta : preservedMetas) {
+            if (cleanMtId != null && cleanMtId.equals(meta.mikrotikId())) {
+                return meta;
+            }
+        }
+        for (PreservedClientMeta meta : preservedMetas) {
+            if (cleanMac != null && cleanMac.equalsIgnoreCase(meta.macAdresse())) {
+                return meta;
+            }
+        }
+        for (PreservedClientMeta meta : preservedMetas) {
+            boolean samePhone = identity.telephone() != null
+                    && !identity.telephone().isBlank()
+                    && !"0".equals(identity.telephone())
+                    && identity.telephone().equals(meta.telephone());
+            boolean sameName = identity.nom() != null
+                    && !identity.nom().isBlank()
+                    && !"Client".equalsIgnoreCase(identity.nom())
+                    && identity.nom().equalsIgnoreCase(meta.nom());
+            if (samePhone && sameName) {
+                return meta;
+            }
+        }
+        return null;
     }
 
     private ClientEntity findMatchingClient(
@@ -369,11 +704,18 @@ public class ClientController {
             String cleanMac,
             String cleanMtId,
             ParsedIdentity identity) {
-        for (ClientEntity existing : existingClients) {
-            boolean sameMac = cleanMac != null && cleanMac.equalsIgnoreCase(existing.getMacAdresse());
-            boolean sameMtId = cleanMtId != null && cleanMtId.equals(existing.getMikrotikId());
-            if (sameMac || sameMtId) {
-                return existing;
+        if (cleanMtId != null) {
+            for (ClientEntity existing : existingClients) {
+                if (cleanMtId.equals(existing.getMikrotikId())) {
+                    return existing;
+                }
+            }
+        }
+        if (cleanMac != null) {
+            for (ClientEntity existing : existingClients) {
+                if (cleanMac.equalsIgnoreCase(existing.getMacAdresse())) {
+                    return existing;
+                }
             }
         }
         for (ClientEntity existing : existingClients) {
@@ -428,14 +770,21 @@ public class ClientController {
                     .body(Map.of("message", "Cet email est déjà utilisé par un autre client."));
         }
 
+        String resolvedSourceType = resolveSourceType(clientRequest.getSourceType(), clientRequest.getPrestataireId());
+        Long resolvedPrestataireId = resolvePrestataireId(resolvedSourceType, clientRequest.getPrestataireId());
+        if ("PRESTATAIRE".equals(resolvedSourceType)
+                && (resolvedPrestataireId == null || !prestataireRepository.existsById(resolvedPrestataireId))) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Prestataire référent invalide ou manquant."));
+        }
+
         ClientEntity nouveauClient = new ClientEntity();
         nouveauClient.setNom(truncate(clientRequest.getNom().trim(), 120));
         nouveauClient.setPrenom(truncate(clientRequest.getPrenom().trim(), 120));
         nouveauClient.setPositionGps(
                 clientRequest.getPositionGps() != null && !clientRequest.getPositionGps().isBlank()
                         ? truncate(clientRequest.getPositionGps().trim(), 100)
-                        : null
-        );
+                        : null);
         nouveauClient.setTelephone(truncate(clientRequest.getTelephone().trim(), 40));
 
         if (clientRequest.getMacAdresse() != null && !clientRequest.getMacAdresse().isBlank()) {
@@ -443,6 +792,8 @@ public class ClientController {
         }
         nouveauClient.setEmail(cleanEmail);
         nouveauClient.setDisabled(false);
+        nouveauClient.setSourceType(resolvedSourceType);
+        nouveauClient.setPrestataireId(resolvedPrestataireId);
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime activationDate = clientRequest.getActivation() != null ? clientRequest.getActivation() : now;
@@ -466,8 +817,7 @@ public class ClientController {
                 (clientRequest.getCommentaire() != null && !clientRequest.getCommentaire().isBlank())
                         ? clientRequest.getCommentaire().trim()
                         : formattedComment,
-                180
-        ));
+                180));
         nouveauClient.addAbonnement(abonnement);
 
         if (nouveauClient.getMacAdresse() != null && !nouveauClient.getMacAdresse().isBlank()) {
@@ -479,8 +829,7 @@ public class ClientController {
                     profilNormalise,
                     truncate(formattedComment, 180),
                     mikrotikEmail,
-                    "hotspot1"
-            );
+                    "hotspot1");
             if (!mtResult.success()) {
                 Map<String, Object> errorBody = new LinkedHashMap<>();
                 errorBody.put("message", "Échec de la création de l'utilisateur sur MikroTik.");
@@ -526,7 +875,8 @@ public class ClientController {
             boolean sameMtId = cleanMikrotikId != null && cleanMikrotikId.equals(existing.getMikrotikId());
             if (sameMac || sameMtId) {
                 boolean updated = false;
-                if ((existing.getMikrotikId() == null || existing.getMikrotikId().isBlank()) && cleanMikrotikId != null) {
+                if ((existing.getMikrotikId() == null || existing.getMikrotikId().isBlank())
+                        && cleanMikrotikId != null) {
                     existing.setMikrotikId(cleanMikrotikId);
                     updated = true;
                 }
@@ -544,8 +894,7 @@ public class ClientController {
                 return ResponseEntity.ok(Map.of(
                         "status", "ALREADY_EXISTS",
                         "clientId", existing.getId(),
-                        "disabled", existing.getDisabled()
-                ));
+                        "disabled", existing.getDisabled()));
             }
         }
 
@@ -566,6 +915,8 @@ public class ClientController {
         nouveauClient.setPositionGps(null);
         nouveauClient.setEmail(candidateEmail);
         nouveauClient.setDisabled(resolvedDisabled);
+        nouveauClient.setSourceType("PROMOTEUR");
+        nouveauClient.setPrestataireId(null);
 
         LocalDateTime activationDate = LocalDateTime.now();
         LocalDateTime parsedExpiration = parseExpirationFromComment(req.getCommentaire());
@@ -583,8 +934,7 @@ public class ClientController {
                 (req.getCommentaire() != null && !req.getCommentaire().isBlank())
                         ? req.getCommentaire().trim()
                         : "Sync auto 1er login MikroTik",
-                180
-        ));
+                180));
         nouveauClient.addAbonnement(abonnement);
 
         try {
@@ -623,7 +973,8 @@ public class ClientController {
                     }
                     if (clientRequest.getMacAdresse() != null) {
                         String macTrimmed = clientRequest.getMacAdresse().trim();
-                        existingClient.setMacAdresse(macTrimmed.isEmpty() ? null : truncate(macTrimmed.toUpperCase(), 30));
+                        existingClient
+                                .setMacAdresse(macTrimmed.isEmpty() ? null : truncate(macTrimmed.toUpperCase(), 30));
                     }
                     if (clientRequest.getEmail() != null) {
                         String emailNormalized = normalizeNullableEmail(clientRequest.getEmail());
@@ -632,6 +983,24 @@ public class ClientController {
                                     .body(Map.of("message", "Cet email est déjà utilisé par un autre client."));
                         }
                         existingClient.setEmail(emailNormalized);
+                    }
+                    if (clientRequest.getSourceType() != null || clientRequest.getPrestataireId() != null) {
+                        String requestedSource = clientRequest.getSourceType() != null
+                                ? clientRequest.getSourceType()
+                                : existingClient.getSourceType();
+                        Long requestedPrestataire = clientRequest.getPrestataireId() != null
+                                ? clientRequest.getPrestataireId()
+                                : existingClient.getPrestataireId();
+                        String resolvedSource = resolveSourceType(requestedSource, requestedPrestataire);
+                        Long resolvedPrestataire = resolvePrestataireId(resolvedSource, requestedPrestataire);
+                        if ("PRESTATAIRE".equals(resolvedSource)
+                                && (resolvedPrestataire == null
+                                        || !prestataireRepository.existsById(resolvedPrestataire))) {
+                            return ResponseEntity.badRequest()
+                                    .body(Map.of("message", "Prestataire référent invalide ou manquant."));
+                        }
+                        existingClient.setSourceType(resolvedSource);
+                        existingClient.setPrestataireId(resolvedPrestataire);
                     }
 
                     existingClient.getAbonnements().size();
@@ -678,8 +1047,7 @@ public class ClientController {
                         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                                 .body(Map.of(
                                         "message", "Aucun idMikrotik enregistré en base pour ce client.",
-                                        "clientId", clientId
-                                ));
+                                        "clientId", clientId));
                     }
 
                     MikrotikActionResult result = mikroTikService.patchDisabledByMikrotikId(idMikrotik.trim(), true);
@@ -703,8 +1071,7 @@ public class ClientController {
                             "mikrotikId", result.mikrotikId(),
                             "mikrotikStatus", result.statusCode(),
                             "mikrotikEnabled", false,
-                            "disabled", true
-                    ));
+                            "disabled", true));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -720,8 +1087,7 @@ public class ClientController {
                         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                                 .body(Map.of(
                                         "message", "Aucun idMikrotik enregistré en base pour ce client.",
-                                        "clientId", clientId
-                                ));
+                                        "clientId", clientId));
                     }
 
                     MikrotikActionResult result = mikroTikService.patchDisabledByMikrotikId(idMikrotik.trim(), false);
@@ -745,10 +1111,23 @@ public class ClientController {
                             "mikrotikId", result.mikrotikId(),
                             "mikrotikStatus", result.statusCode(),
                             "mikrotikEnabled", true,
-                            "disabled", false
-                    ));
+                            "disabled", false));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private String resolveSourceType(String rawSourceType, Long prestataireId) {
+        if ("PRESTATAIRE".equalsIgnoreCase(rawSourceType)) {
+            return "PRESTATAIRE";
+        }
+        if (rawSourceType == null && prestataireId != null) {
+            return "PRESTATAIRE";
+        }
+        return "PROMOTEUR";
+    }
+
+    private Long resolvePrestataireId(String resolvedSourceType, Long prestataireId) {
+        return "PRESTATAIRE".equals(resolvedSourceType) ? prestataireId : null;
     }
 
     private LocalDateTime parseExpirationFromComment(String comment) {
@@ -787,8 +1166,7 @@ public class ClientController {
                         (AbonnementEntity a) -> a.getExpiration() != null
                                 ? a.getExpiration()
                                 : (a.getActivation() != null ? a.getActivation() : a.getDateCreation()),
-                        Comparator.nullsFirst(Comparator.naturalOrder())
-                ))
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElse(abos.get(abos.size() - 1));
     }
 
@@ -821,7 +1199,8 @@ public class ClientController {
         return value.substring(0, maxLen);
     }
 
-    private record ParsedIdentity(String nom, String prenom, String telephone) {}
+    private record ParsedIdentity(String nom, String prenom, String telephone) {
+    }
 
     private ParsedIdentity parseIdentityFromFields(String email, String comment, String username, String mac) {
         String extractedPhone = null;

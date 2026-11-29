@@ -53,7 +53,7 @@
       class="search-input"
       [(ngModel)]="searchQuery"
       (ngModelChange)="appliquerFiltres()"
-      placeholder="Rechercher par nom, prénom, téléphone, MAC, profil, email ou GPS..."
+      placeholder="Rechercher par nom, prénom, téléphone, MAC, profil, origine, email ou GPS..."
     />
     <div class="filter-buttons">
       <button type="button" [class.active]="filtreStatut === 'TOUS'" (click)="filtreStatut = 'TOUS'; appliquerFiltres()">Tous</button>
@@ -99,7 +99,7 @@
             <tr
               [ngClass]="getRowClass(client)"
               [style.background-color]="isClientSuspendu(client) ? '#e5e7eb' : null"
-              [style.opacity]="isClientSuspendu(client) ? '0.82' : null"
+              [style.opacity]="isClientSuspendu(client) ? '0.88' : null"
             >
               <td class="col-index">
                 <span class="row-index">{{ i + 1 }}</span>
@@ -107,15 +107,26 @@
 
               <td>
                 <strong>{{ client.nom }}</strong>
+                <div><small>{{ getLibelleOrigineClient(client) }}</small></div>
               </td>
 
               <td>
-                <div>{{ client.telephone }}</div>
+                <ng-container *ngIf="client.telephone && ('' + client.telephone).trim() && ('' + client.telephone).trim() !== '0'; else noContact">
+                  <div>{{ client.telephone }}</div>
+                </ng-container>
+                <ng-template #noContact>
+                  <div><small>Aucun contact</small></div>
+                </ng-template>
                 <div *ngIf="client.email"><small>{{ client.email }}</small></div>
               </td>
 
               <td>
-                <code>{{ client.macAdresse || '—' }}</code>
+                <ng-container *ngIf="client.macAdresse?.trim(); else noMac">
+                  <code>{{ client.macAdresse }}</code>
+                </ng-container>
+                <ng-template #noMac>
+                  <small>Aucune MAC</small>
+                </ng-template>
               </td>
 
               <td>
@@ -128,22 +139,22 @@
                     {{ client.positionGps }}
                   </a>
                 </ng-container>
-                <ng-template #noGps>—</ng-template>
+                <ng-template #noGps><small>Aucun GPS</small></ng-template>
               </td>
 
               <td>
                 <ng-container *ngIf="statut.dernierAbonnement as abo; else noProfil">
-                  <strong>{{ abo.profilOffre || '—' }}</strong>
+                  <strong>{{ abo.profilOffre || 'Aucune offre' }}</strong>
                   <div><small>({{ client.abonnements?.length || 0 }} abo)</small></div>
                 </ng-container>
-                <ng-template #noProfil>—</ng-template>
+                <ng-template #noProfil><small>Aucune offre</small></ng-template>
               </td>
 
               <td>
                 <ng-container *ngIf="statut.dernierAbonnement?.activation as act; else noAct">
                   {{ act | date:'dd/MM/yyyy HH:mm' }}
                 </ng-container>
-                <ng-template #noAct>—</ng-template>
+                <ng-template #noAct><small>Non définie</small></ng-template>
               </td>
 
               <td>
@@ -153,14 +164,14 @@
                     <small>({{ statut.pourcentageEcoule }}% écoulé)</small>
                   </div>
                 </ng-container>
-                <ng-template #noExp>—</ng-template>
+                <ng-template #noExp><small>Non définie</small></ng-template>
               </td>
 
               <td>
                 <ng-container *ngIf="statut.dernierAbonnement?.puissanceSignal !== null && statut.dernierAbonnement?.puissanceSignal !== undefined; else noSignal">
                   {{ statut.dernierAbonnement?.puissanceSignal }} dBm
                 </ng-container>
-                <ng-template #noSignal>—</ng-template>
+                <ng-template #noSignal><small>Non mesuré</small></ng-template>
               </td>
 
               <td>
@@ -173,7 +184,6 @@
                     <button
                       type="button"
                       class="btn btn-sm btn-secondary"
-                      [disabled]="isClientSuspendu(client)"
                       (click)="ouvrirPopupUpdate(client, getDernierAbonnement(client))"
                     >
                       Update
@@ -182,7 +192,7 @@
                     <button
                       type="button"
                       class="btn btn-sm btn-renew"
-                      [disabled]="isClientSuspendu(client) || !getDernierAbonnement(client)?.id || renewingAboId === getDernierAbonnement(client)?.id"
+                      [disabled]="!getDernierAbonnement(client)?.id || renewingAboId === getDernierAbonnement(client)?.id"
                       (click)="renouvelerPlus30Jours(client, getDernierAbonnement(client))"
                     >
                       {{ renewingAboId === getDernierAbonnement(client)?.id ? '...' : 'Renew' }}
@@ -207,7 +217,7 @@
             </tr>
           </ng-container>
 
-          <tr *ngIf="expandedClientId === client.id && !isClientSuspendu(client)" class="historique-row">
+          <tr *ngIf="expandedClientId === client.id" class="historique-row">
             <td colspan="11">
               <div class="historique-panel">
                 <div class="historique-header">
@@ -257,14 +267,14 @@
                   <tbody>
                     <tr *ngFor="let abo of getAbonnementsTries(client); let j = index">
                       <td>{{ j + 1 }}</td>
-                      <td><strong>{{ abo.profilOffre || '—' }}</strong></td>
-                      <td>{{ abo.dateCreation ? (abo.dateCreation | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
-                      <td>{{ abo.activation ? (abo.activation | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
-                      <td>{{ abo.expiration ? (abo.expiration | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                      <td><strong>{{ abo.profilOffre || 'Aucune offre' }}</strong></td>
+                      <td>{{ abo.dateCreation ? (abo.dateCreation | date:'dd/MM/yyyy HH:mm') : 'Non définie' }}</td>
+                      <td>{{ abo.activation ? (abo.activation | date:'dd/MM/yyyy HH:mm') : 'Non définie' }}</td>
+                      <td>{{ abo.expiration ? (abo.expiration | date:'dd/MM/yyyy HH:mm') : 'Non définie' }}</td>
                       <td>
-                        {{ abo.puissanceSignal !== null && abo.puissanceSignal !== undefined ? (abo.puissanceSignal + ' dBm') : '—' }}
+                        {{ abo.puissanceSignal !== null && abo.puissanceSignal !== undefined ? (abo.puissanceSignal + ' dBm') : 'Non mesuré' }}
                       </td>
-                      <td>{{ abo.commentaire || '—' }}</td>
+                      <td>{{ abo.commentaire || 'Aucun commentaire' }}</td>
                       <td>
                         <span class="status-pill" [ngClass]="getStatutBadgeClass(abo)">
                           {{ getStatutPourAbonnement(abo).libelle }}
@@ -274,7 +284,6 @@
                         <button
                           type="button"
                           class="btn btn-sm btn-secondary"
-                          [disabled]="isClientSuspendu(client)"
                           (click)="ouvrirPopupUpdate(client, abo)"
                         >
                           Modifier
@@ -282,7 +291,6 @@
                         <button
                           type="button"
                           class="btn btn-sm btn-danger"
-                          [disabled]="isClientSuspendu(client)"
                           (click)="supprimerAbonnement(client, abo.id)"
                         >
                           Suppr.
@@ -319,28 +327,100 @@
           <p class="gps-map-subtitle">Position enregistrée : <code>{{ selectedGpsClient.positionGps }}</code></p>
         </div>
         <div class="gps-map-header-actions">
-          <a
+          <button
+            type="button"
             class="btn btn-sm btn-primary"
-            [href]="getGoogleMapsUrl(selectedGpsClient.positionGps)"
-            target="_blank"
-            rel="noopener noreferrer"
+            (click)="ouvrirPositionDansGoogleMaps(selectedGpsClient.positionGps, $event)"
           >
             Ouvrir dans Google Maps
-          </a>
+          </button>
           <button type="button" class="btn btn-sm btn-secondary" (click)="fermerPopupGps()">Fermer</button>
         </div>
       </div>
 
-      <div *ngIf="gpsCoordsValides; else fallbackMapEmbed" #gpsMapContainer class="gps-map-canvas"></div>
+      <iframe
+        class="gps-map-iframe"
+        [src]="getEmbedMapUrl(selectedGpsClient.positionGps)"
+        loading="lazy"
+        referrerpolicy="no-referrer-when-downgrade"
+      ></iframe>
+    </div>
+  </div>
 
-      <ng-template #fallbackMapEmbed>
-        <iframe
-          class="gps-map-iframe"
-          [src]="getFallbackMapUrl(selectedGpsClient.positionGps)"
-          loading="lazy"
-          referrerpolicy="no-referrer-when-downgrade"
-        ></iframe>
-      </ng-template>
+  <!-- Grande Pop-up Sélecteur GPS sur Carte (Nouveau Client & Update) -->
+  <div
+    class="modal-backdrop"
+    style="z-index: 1200;"
+    *ngIf="showMapPicker"
+    (click)="fermerSelecteurCarte()"
+  >
+    <div
+      class="modal-card gps-map-modal-card"
+      style="width: min(980px, 95vw); max-width: 95vw; height: min(86vh, 800px); display: flex; flex-direction: column; gap: 12px;"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="gps-map-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div>
+          <h2 style="margin: 0;">
+            Cliquez sur la carte pour choisir la position GPS
+            <small style="font-weight: normal;">({{ mapPickerTarget === 'new' ? 'Nouveau client' : 'Mise à jour' }})</small>
+          </h2>
+          <p class="gps-map-subtitle" style="margin: 4px 0 0;">
+            Point sélectionné : <code>{{ pickerLatInput || '...' }}, {{ pickerLngInput || '...' }}</code>
+          </p>
+        </div>
+        <div class="gps-map-header-actions" style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary"
+            [disabled]="locatingGps"
+            (click)="utiliserPositionActuelleCarte()"
+          >
+            {{ locatingGps ? 'Localisation...' : 'Ma position actuelle' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary"
+            (click)="ouvrirCoordonneesDansGoogleMaps(pickerLatInput, pickerLngInput, $event)"
+          >
+            Ouvrir dans Google Maps
+          </button>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="fermerSelecteurCarte()">
+            Fermer
+          </button>
+        </div>
+      </div>
+
+      <div
+        id="gps-leaflet-picker-map"
+        style="flex: 1; width: 100%; min-height: 440px; border: 1px solid #cbd5e1; border-radius: 8px; z-index: 1;"
+      ></div>
+
+      <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+        <input
+          type="text"
+          [(ngModel)]="pickerLatInput"
+          (ngModelChange)="synchroniserMarqueurDepuisInputs()"
+          name="pickerLatInput"
+          placeholder="Latitude (ex: 3.8480)"
+          style="flex: 1; min-width: 150px;"
+        />
+        <input
+          type="text"
+          [(ngModel)]="pickerLngInput"
+          (ngModelChange)="synchroniserMarqueurDepuisInputs()"
+          name="pickerLngInput"
+          placeholder="Longitude (ex: 11.5021)"
+          style="flex: 1; min-width: 150px;"
+        />
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="validerCoordonneesCarte()"
+        >
+          Valider ces coordonnées
+        </button>
+      </div>
     </div>
   </div>
 
@@ -370,12 +450,42 @@
           <input type="email" [(ngModel)]="newClientForm.email" name="newEmail" />
         </label>
         <label>Position GPS
-          <div class="gps-input-row">
-            <input type="text" [(ngModel)]="newClientForm.positionGps" name="newPositionGps" placeholder="ex: 3.8480, 11.5021" />
-            <button type="button" class="btn btn-sm btn-abo" (click)="ouvrirSelecteurGps()">
-              Choisir sur la carte
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input
+              type="text"
+              [(ngModel)]="newClientForm.positionGps"
+              name="newPositionGps"
+              placeholder="ex: 3.8480, 11.5021"
+              style="flex: 1;"
+            />
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary"
+              (click)="ouvrirSelecteurCarte('new')"
+            >
+              Carte
             </button>
           </div>
+        </label>
+
+        <div class="modal-section-title">Partenariat & Comptabilité</div>
+        <label>Appartenance du client *
+          <select
+            [(ngModel)]="newClientForm.sourceType"
+            name="newSourceType"
+            (change)="onSourceTypeChange('new')"
+          >
+            <option value="PROMOTEUR">Promoteur (100%)</option>
+            <option value="PRESTATAIRE">Prestataire (Commission)</option>
+          </select>
+        </label>
+        <label *ngIf="newClientForm.sourceType === 'PRESTATAIRE'">Prestataire référent *
+          <select [(ngModel)]="newClientForm.prestataireId" name="newPrestataireId" required>
+            <option [ngValue]="null">-- Choisir un prestataire --</option>
+            <option *ngFor="let pr of prestatairesDisponibles" [ngValue]="pr.id">
+              {{ pr.nom }} ({{ pr.pourcentageCommission }}%)
+            </option>
+          </select>
         </label>
 
         <div class="modal-actions">
@@ -408,12 +518,42 @@
           <input type="email" [(ngModel)]="updateClientForm.email" name="updEmail" />
         </label>
         <label>Position GPS
-          <div class="gps-input-row">
-            <input type="text" [(ngModel)]="updateClientForm.positionGps" name="updPositionGps" placeholder="ex: 3.8480, 11.5021" />
-            <button type="button" class="btn btn-sm btn-abo" (click)="ouvrirSelecteurGps()">
-              Choisir sur la carte
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input
+              type="text"
+              [(ngModel)]="updateClientForm.positionGps"
+              name="updPositionGps"
+              placeholder="ex: 3.8480, 11.5021"
+              style="flex: 1;"
+            />
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary"
+              (click)="ouvrirSelecteurCarte('update')"
+            >
+              Carte
             </button>
           </div>
+        </label>
+
+        <div class="modal-section-title">Partenariat & Comptabilité</div>
+        <label>Appartenance du client *
+          <select
+            [(ngModel)]="updateClientForm.sourceType"
+            name="updSourceType"
+            (change)="onSourceTypeChange('update')"
+          >
+            <option value="PROMOTEUR">Promoteur (100%)</option>
+            <option value="PRESTATAIRE">Prestataire (Commission)</option>
+          </select>
+        </label>
+        <label *ngIf="updateClientForm.sourceType === 'PRESTATAIRE'">Prestataire référent *
+          <select [(ngModel)]="updateClientForm.prestataireId" name="updPrestataireId" required>
+            <option [ngValue]="null">-- Choisir un prestataire --</option>
+            <option *ngFor="let pr of prestatairesDisponibles" [ngValue]="pr.id">
+              {{ pr.nom }} ({{ pr.pourcentageCommission }}%)
+            </option>
+          </select>
         </label>
 
         <div class="modal-section-title">Abonnement {{ updatingAboId ? '(dernier / sélectionné)' : '(nouveau)' }}</div>
@@ -442,37 +582,6 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- Pop-up Sélecteur de position GPS sur la carte (toujours au premier plan) -->
-  <div class="modal-backdrop gps-picker-backdrop" *ngIf="showGpsPickerModal" (click)="fermerSelecteurGps()">
-    <div class="modal-card gps-map-modal-card" (click)="$event.stopPropagation()">
-      <div class="gps-map-header">
-        <div>
-          <h2>Choisir la position GPS sur la carte</h2>
-          <p class="gps-map-subtitle">
-            Cliquez sur la carte pour placer le repère :
-            <code>{{ pickedGpsCoords || 'Aucune position sélectionnée' }}</code>
-          </p>
-        </div>
-        <div class="gps-map-header-actions">
-          <button type="button" class="btn btn-sm btn-secondary" (click)="utiliserMaPositionActuelle()">
-            Ma position
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm btn-primary"
-            [disabled]="!pickedGpsCoords"
-            (click)="validerPositionGpsChoisie()"
-          >
-            Valider cette position
-          </button>
-          <button type="button" class="btn btn-sm btn-secondary" (click)="fermerSelecteurGps()">Annuler</button>
-        </div>
-      </div>
-
-      <div #gpsPickerMapContainer class="gps-map-canvas"></div>
     </div>
   </div>
 </div>
