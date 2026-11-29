@@ -61,6 +61,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                         // 1. Autoriser impérativement toutes les requêtes OPTIONS du navigateur (CORS Preflight)
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/clients/sync-login").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/**").permitAll()
                         .requestMatchers("/api/health").permitAll()
                         .anyRequest().authenticated());
@@ -74,8 +75,8 @@ public class SecurityConfiguration {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:4250", "http://localhost:4200")); // URLs Angular
-        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedOrigins(List.of("http://localhost:4250", "http://localhost:4200", "http://10.255.247.2")); // URLs Angular
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

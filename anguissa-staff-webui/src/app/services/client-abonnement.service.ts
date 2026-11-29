@@ -4,6 +4,14 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Abonnement, Client } from '../models/client-abonnement.model';
 
+export interface SyncMikrotikSummary {
+    status: string;
+    totalMikrotikUsers: number;
+    created: number;
+    updated: number;
+    unchanged: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ClientAbonnementService {
     private readonly http = inject(HttpClient);
@@ -12,6 +20,10 @@ export class ClientAbonnementService {
 
     getClients(): Observable<Client[]> {
         return this.http.get<Client[]>(this.clientsUrl);
+    }
+
+    syncFromMikrotik(): Observable<SyncMikrotikSummary> {
+        return this.http.post<SyncMikrotikSummary>(`${this.clientsUrl}/sync-mikrotik`, {});
     }
 
     createClient(client: Client): Observable<Client> {
@@ -45,6 +57,7 @@ export class ClientAbonnementService {
     desactiverClient(clientId: number): Observable<any> {
         return this.http.post(`${this.clientsUrl}/${clientId}/desactiver`, {});
     }
+
     activerClient(clientId: number): Observable<any> {
         return this.http.post(`${this.clientsUrl}/${clientId}/activer`, {});
     }

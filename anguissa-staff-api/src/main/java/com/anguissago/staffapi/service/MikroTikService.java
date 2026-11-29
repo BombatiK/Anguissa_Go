@@ -32,7 +32,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class MikroTikService {
 
     @Value("${mikrotik.host}")
-    private String mikrotikHost; // ex: http://10.255.247.2
+    private String mikrotikHost;
 
     @Value("${mikrotik.user}")
     private String mikrotikUser;
@@ -61,6 +61,16 @@ public class MikroTikService {
             String responseBody
     ) {}
 
+    public record MikrotikHotspotUser(
+            String id,
+            String name,
+            String macAddress,
+            String profile,
+            String email,
+            String comment,
+            boolean disabled
+    ) {}
+
     private String baseUrl() {
         if (mikrotikHost == null) {
             return "";
@@ -69,9 +79,93 @@ public class MikroTikService {
         return clean.endsWith("/") ? clean.substring(0, clean.length() - 1) : clean;
     }
 
-    /**
-     * Récupère tous les noms de profils Hotspot définis sur MikroTik (/rest/ip/hotspot/user/profile).
-     */
+    public List<MikrotikHotspotUser> getAllHotspotUsers() {
+        String url = baseUrl() + "/rest/ip/hotspot/user";
+
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization", basicAuthHeader())
+                    .header("Accept", "application/json")
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+            );
+
+            int status = response.statusCode();
+            String body = response.body() != null ? response.body() : "";
+            if (status < 200 || status >= 300) {
+                throw new RuntimeException("HTTP " + status + " sur " + url + " : " + body);
+            }
+
+            if (body.isBlank()) {
+                return List.of();
+            }
+
+            JsonNode root = objectMapper.readTree(body);
+            List<MikrotikHotspotUser> users = new ArrayList<>();
+
+            if (root.isArray()) {
+                for (JsonNode item : root) {
+                    users.add(mapHotspotUserNode(item));
+                }
+            } else if (root.isObject()) {
+                users.add(mapHotspotUserNode(root));
+            }
+
+            return users;
+        } catch (Exception e) {
+            throw new RuntimeException("Erreur de récupération des utilisateurs Hotspot MikroTik : " + e.getMessage(), e);
+        }
+    }
+
+    private MikrotikHotspotUser mapHotspotUserNode(JsonNode node) {
+        String id = textOrNull(node, ".id");
+        String name = textOrNull(node, "name");
+        String macAddress = textOrNull(node, "mac-address");
+        if (macAddress == null && isMacAddress(name)) {
+            macAddress = name.toUpperCase();
+        } else if (macAddress != null) {
+            macAddress = macAddress.toUpperCase();
+        }
+        String profile = textOrNull(node, "profile");
+        String email = textOrNull(node, "email");
+        String comment = textOrNull(node, "comment");
+        boolean disabled = parseBooleanNode(node.get("disabled"));
+
+        return new MikrotikHotspotUser(id, name, macAddress, profile, email, comment, disabled);
+    }
+
+    private boolean isMacAddress(String value) {
+        if (value == null) {
+            return false;
+        }
+        return value.trim().matches("^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$");
+    }
+
+    private String textOrNull(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            return null;
+        }
+        String val = node.get(field).asText("").trim();
+        return val.isEmpty() ? null : val;
+    }
+
+    private boolean parseBooleanNode(JsonNode disabledNode) {
+        if (disabledNode == null || disabledNode.isNull()) {
+            return false;
+        }
+        if (disabledNode.isBoolean()) {
+            return disabledNode.asBoolean();
+        }
+        String text = disabledNode.asText("").trim().toLowerCase();
+        return "true".equals(text) || "yes".equals(text) || "1".equals(text);
+    }
+
     public List<String> getHotspotUserProfiles() {
         String url = baseUrl() + "/rest/ip/hotspot/user/profile";
 
@@ -126,77 +220,75 @@ public class MikroTikService {
         }
     }
 
-    /**
-     * Crée un utilisateur Hotspot sur MikroTik avec la MAC comme "name" et "mac-address",
-     * et retourne son ".id" (ex: *79).
-     */
-  public MikrotikActionResult createHotspotUserByMac(
-        String macAddress,
-        String profile,
-        String comment,
-        String email,
-        String server) {
+    public MikrotikActionResult createHotspotUserByMac(
+            String macAddress,
+            String profile,
+            String comment,
+            String email,
+            String server) {
 
-    if (macAddress == null || macAddress.isBlank()) {
-        return new MikrotikActionResult(false, 400, null, "Adresse MAC manquante pour créer l'utilisateur MikroTik.");
+        if (macAddress == null || macAddress.isBlank()) {
+            return new MikrotikActionResult(false, 400, null, "Adresse MAC manquante pour créer l'utilisateur MikroTik.");
+        }
+
+        String cleanMac = macAddress.trim().toUpperCase();
+        String safeProfile = (profile == null || profile.isBlank()) ? "default" : profile.trim();
+        String safeComment = comment == null ? "" : comment;
+        String safeEmail = email == null ? "" : email;
+
+        String url = baseUrl() + "/rest/ip/hotspot/user";
+
+        try {
+            Map<String, Object> payloadMap = new java.util.LinkedHashMap<>();
+            payloadMap.put("name", cleanMac);
+            payloadMap.put("mac-address", cleanMac);
+            payloadMap.put("profile", safeProfile);
+            payloadMap.put("comment", safeComment);
+            if (!safeEmail.isBlank()) {
+                payloadMap.put("email", safeEmail);
+            }
+            if (server != null && !server.isBlank()) {
+                payloadMap.put("server", server.trim());
+            }
+            payloadMap.put("disabled", "false");
+
+            String jsonPayload = objectMapper.writeValueAsString(payloadMap);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Authorization", basicAuthHeader())
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .method("PUT", HttpRequest.BodyPublishers.ofString(jsonPayload, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+            );
+
+            int status = response.statusCode();
+            String body = response.body() != null ? response.body() : "";
+            boolean ok = status >= 200 && status < 300;
+
+            if (!ok) {
+                System.err.println("MikroTik PUT /rest/ip/hotspot/user échoué (HTTP " + status + ") payload=" + jsonPayload + " response=" + body);
+                return new MikrotikActionResult(false, status, null, body);
+            }
+
+            String extractedId = extractMikrotikIdFromResponse(body);
+            if (extractedId == null || extractedId.isBlank()) {
+                extractedId = findHotspotUserIdByMac(cleanMac);
+            }
+
+            return new MikrotikActionResult(true, status, extractedId, body);
+        } catch (Exception e) {
+            return new MikrotikActionResult(false, 500, null, e.getMessage());
+        }
     }
 
-    String cleanMac = macAddress.trim().toUpperCase();
-    String safeProfile = (profile == null || profile.isBlank()) ? "default" : profile.trim();
-    String safeComment = comment == null ? "" : comment;
-    String safeEmail = email == null ? "" : email;
-
-    String url = baseUrl() + "/rest/ip/hotspot/user";
-
-    try {
-        Map<String, Object> payloadMap = new java.util.LinkedHashMap<>();
-        payloadMap.put("name", cleanMac);
-        payloadMap.put("mac-address", cleanMac);
-        payloadMap.put("profile", safeProfile);
-        payloadMap.put("comment", safeComment);
-        if (!safeEmail.isBlank()) {
-            payloadMap.put("email", safeEmail);
-        }
-        if (server != null && !server.isBlank()) {
-            payloadMap.put("server", server.trim());
-        }
-        payloadMap.put("disabled", "false");
-
-        String jsonPayload = objectMapper.writeValueAsString(payloadMap);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(8))
-                .header("Authorization", basicAuthHeader())
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .method("PUT", HttpRequest.BodyPublishers.ofString(jsonPayload, StandardCharsets.UTF_8))
-                .build();
-
-        HttpResponse<String> response = httpClient.send(
-                request,
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
-        );
-
-        int status = response.statusCode();
-        String body = response.body() != null ? response.body() : "";
-        boolean ok = status >= 200 && status < 300;
-
-        if (!ok) {
-            System.err.println("MikroTik PUT /rest/ip/hotspot/user échoué (HTTP " + status + ") payload=" + jsonPayload + " response=" + body);
-            return new MikrotikActionResult(false, status, null, body);
-        }
-
-        String extractedId = extractMikrotikIdFromResponse(body);
-        if (extractedId == null || extractedId.isBlank()) {
-            extractedId = findHotspotUserIdByMac(cleanMac);
-        }
-
-        return new MikrotikActionResult(true, status, extractedId, body);
-    } catch (Exception e) {
-        return new MikrotikActionResult(false, 500, null, e.getMessage());
-    }
-}    private String extractMikrotikIdFromResponse(String body) {
+    private String extractMikrotikIdFromResponse(String body) {
         if (body == null || body.isBlank()) {
             return null;
         }
@@ -283,12 +375,6 @@ public class MikroTikService {
         return patchDisabledByMikrotikId(mikrotikId, true, macAddress);
     }
 
-    /**
-     * Renouvellement complet sur MikroTik :
-     * 1. Change le commentaire + active le user (disabled="false")
-     * 2. Supprime le user de la table host (/rest/ip/hotspot/host)
-     * 3. Réinitialise la session active (/rest/ip/hotspot/active)
-     */
     public MikrotikActionResult renewHotspotUserFullReset(String mikrotikId, String macAddress, String newComment) {
         String resolvedId = (mikrotikId != null && !mikrotikId.isBlank())
                 ? mikrotikId.trim()

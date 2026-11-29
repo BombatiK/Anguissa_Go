@@ -8,14 +8,19 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { forkJoin } from 'rxjs';
 import {
   Abonnement,
   Client,
   StatutAbonnementInfo,
 } from '../../models/client-abonnement.model';
-import { ClientAbonnementService } from '../../services/client-abonnement.service';
+import {
+  ClientAbonnementService,
+  SyncMikrotikSummary,
+} from '../../services/client-abonnement.service';
+
+type ClientWithDisabled = Client & { disabled?: boolean };
 
 @Component({
   selector: 'app-client-dashboard',
@@ -26,7 +31,6 @@ import { ClientAbonnementService } from '../../services/client-abonnement.servic
 })
 export class ClientDashboardComponent implements OnInit, OnDestroy {
   private readonly api = inject(ClientAbonnementService);
-  private readonly http = inject(HttpClient);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly dureeCycleJours = 30;
   private readonly msParJour = 1000 * 60 * 60 * 24;
@@ -43,15 +47,25 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  @ViewChild('gpsPickerMapContainer')
+  set gpsPickerMapContainer(el: ElementRef<HTMLElement> | undefined) {
+    if (el && this.showGpsPickerModal) {
+      setTimeout(() => this.initPickerLeafletMap(el.nativeElement), 0);
+    }
+  }
+
   offresDisponibles: string[] = ['Starter', 'Medium', 'Large', 'Extra-Large'];
 
-  clients: Client[] = [];
-  filteredClients: Client[] = [];
+  clients: ClientWithDisabled[] = [];
+  filteredClients: ClientWithDisabled[] = [];
   searchQuery = '';
-  filtreStatut: 'TOUS' | 'ACTIFS' | 'EXPIRES' = 'TOUS';
+  filtreStatut: 'TOUS' | 'ACTIFS' | 'EXPIRES' | 'DESACTIVES' = 'TOUS';
   triJoursRestants: 'AUCUN' | 'CROISSANT' | 'DECROISSANT' = 'AUCUN';
   loading = false;
   errorMessage = '';
+
+  importingMikrotik = false;
+  updatingMikrotik = false;
 
   toastMessage = '';
   toastType: 'success' | 'error' = 'success';
@@ -59,32 +73,38 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   expandedClientId: number | null = null;
   loadingHistoriqueClientId: number | null = null;
   disablingClientId: number | null = null;
+  renewingAboId: number | null = null;
+  savingUpdate = false;
 
   showGpsModal = false;
-  selectedGpsClient: Client | null = null;
+  selectedGpsClient: ClientWithDisabled | null = null;
   gpsCoordsValides = false;
   private parsedGpsCoords: { lat: number; lng: number } | null = null;
   private leafletMapInstance: any = null;
 
-  showClientModal = false;
-  editingClientId: number | null = null;
-  clientForm: Client = this.resetClientForm();
+  showGpsPickerModal = false;
+  pickedGpsCoords = '';
+  private pickerMapInstance: any = null;
+  private pickerMarkerInstance: any = null;
+
+  showNewClientModal = false;
+  newClientForm: ClientWithDisabled = this.resetClientForm();
   nouveauClientProfilOffre = 'Starter';
 
-  showAboModal = false;
-  selectedClientForAbo: Client | null = null;
-  editingAboId: number | null = null;
-  aboForm: Abonnement = this.resetAboForm();
-  renewingAboId: number | null = null;
+  showUpdateModal = false;
+  updatingClient: ClientWithDisabled | null = null;
+  updatingAboId: number | null = null;
+  updateClientForm: ClientWithDisabled = this.resetClientForm();
+  updateAboForm: Abonnement = this.resetAboForm();
+
+  get hasClientsData(): boolean {
+    return this.clients.length > 0;
+  }
 
   notifier(type: 'success' | 'error', message: string): void {
     this.toastType = type;
     this.toastMessage = message;
-    if (type === 'error') {
-      this.errorMessage = message;
-    } else {
-      this.errorMessage = '';
-    }
+    this.errorMessage = type === 'error' ? message : '';
 
     if (this.toastTimeoutId !== null) {
       clearTimeout(this.toastTimeoutId);
@@ -104,11 +124,72 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.errorMessage = '';
   }
 
-  isClientSuspendu(client: Client): boolean {
-    return Boolean(client.desactive);
+  isClientSuspendu(client: ClientWithDisabled): boolean {
+    return Boolean(client.disabled ?? client.desactive);
   }
 
-  ouvrirPopupGps(client: Client, event?: Event): void {
+  private setClientSuspenduEtat(client: ClientWithDisabled, suspendu: boolean): void {
+    client.disabled = suspendu;
+    client.desactive = suspendu;
+  }
+
+  importerDepuisMikrotik(): void {
+    if (this.hasClientsData || this.importingMikrotik || this.updatingMikrotik) {
+      return;
+    }
+
+    this.importingMikrotik = true;
+    this.errorMessage = '';
+
+    this.api.syncFromMikrotik().subscribe({
+      next: (summary: SyncMikrotikSummary) => {
+        this.importingMikrotik = false;
+        this.chargerDonnees(false);
+        this.notifier(
+          'success',
+          `Import MikroTik terminé : ${summary.created} client(s) importé(s) sur ${summary.totalMikrotikUsers}.`
+        );
+      },
+      error: (err) => {
+        console.error('Erreur import MikroTik :', err);
+        this.importingMikrotik = false;
+        this.notifier('error', err?.error?.message || 'Échec de l’importation depuis MikroTik.');
+      },
+    });
+  }
+
+  mettreAJourDepuisMikrotik(): void {
+    if (this.updatingMikrotik || this.importingMikrotik) {
+      return;
+    }
+
+    this.updatingMikrotik = true;
+    this.errorMessage = '';
+
+    this.api.syncFromMikrotik().subscribe({
+      next: (summary: SyncMikrotikSummary) => {
+        this.updatingMikrotik = false;
+        this.chargerDonnees(false);
+        if (this.expandedClientId !== null) {
+          const expanded = this.clients.find((c) => c.id === this.expandedClientId);
+          if (expanded) {
+            this.chargerHistoriqueClient(expanded, false, false);
+          }
+        }
+        this.notifier(
+          'success',
+          `Mise à jour MikroTik effectuée : ${summary.created} créé(s), ${summary.updated} mis à jour, ${summary.unchanged} inchangé(s).`
+        );
+      },
+      error: (err) => {
+        console.error('Erreur update MikroTik :', err);
+        this.updatingMikrotik = false;
+        this.notifier('error', err?.error?.message || 'Échec de la mise à jour depuis MikroTik.');
+      },
+    });
+  }
+
+  ouvrirPopupGps(client: ClientWithDisabled, event?: Event): void {
     if (event) {
       event.preventDefault();
       event.stopPropagation();
@@ -131,6 +212,119 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.selectedGpsClient = null;
     this.parsedGpsCoords = null;
     this.gpsCoordsValides = false;
+  }
+
+  ouvrirSelecteurGps(): void {
+    this.destroyPickerLeafletMap();
+    const currentGps = this.showUpdateModal
+      ? this.updateClientForm.positionGps
+      : this.newClientForm.positionGps;
+    const existing = this.parseCoordinates(currentGps ?? '');
+    this.pickedGpsCoords = existing
+      ? `${existing.lat.toFixed(6)}, ${existing.lng.toFixed(6)}`
+      : '';
+    this.showGpsPickerModal = true;
+  }
+
+  fermerSelecteurGps(): void {
+    this.destroyPickerLeafletMap();
+    this.showGpsPickerModal = false;
+    this.pickedGpsCoords = '';
+  }
+
+  validerPositionGpsChoisie(): void {
+    if (!this.pickedGpsCoords) {
+      return;
+    }
+    if (this.showUpdateModal) {
+      this.updateClientForm.positionGps = this.pickedGpsCoords;
+    } else {
+      this.newClientForm.positionGps = this.pickedGpsCoords;
+    }
+    this.fermerSelecteurGps();
+  }
+
+  utiliserMaPositionActuelle(): void {
+    if (!navigator.geolocation) {
+      this.notifier('error', 'La géolocalisation n’est pas disponible sur cet appareil.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        this.pickedGpsCoords = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        if (this.pickerMapInstance && (window as any).L) {
+          this.pickerMapInstance.setView([lat, lng], 16);
+          this.placerMarqueurPicker(lat, lng);
+        }
+      },
+      () => {
+        this.notifier('error', 'Impossible d’obtenir votre position GPS actuelle.');
+      }
+    );
+  }
+
+  private placerMarqueurPicker(lat: number, lng: number): void {
+    const L = (window as any).L;
+    if (!L || !this.pickerMapInstance) {
+      return;
+    }
+    if (this.pickerMarkerInstance) {
+      this.pickerMarkerInstance.setLatLng([lat, lng]);
+    } else {
+      this.pickerMarkerInstance = L.marker([lat, lng]).addTo(this.pickerMapInstance);
+    }
+    this.pickerMarkerInstance.bindPopup(`${lat.toFixed(6)}, ${lng.toFixed(6)}`).openPopup();
+  }
+
+  private async initPickerLeafletMap(container: HTMLElement): Promise<void> {
+    try {
+      await this.loadLeafletAssets();
+      const L = (window as any).L;
+      if (!L || !container) {
+        return;
+      }
+      this.destroyPickerLeafletMap();
+
+      const currentGps = this.showUpdateModal
+        ? this.updateClientForm.positionGps
+        : this.newClientForm.positionGps;
+      const parsed = this.parseCoordinates(currentGps ?? '');
+      const centerLat = parsed ? parsed.lat : 3.848;
+      const centerLng = parsed ? parsed.lng : 11.5021;
+
+      const map = L.map(container).setView([centerLat, centerLng], parsed ? 16 : 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap',
+      }).addTo(map);
+
+      this.pickerMapInstance = map;
+
+      if (parsed) {
+        this.placerMarqueurPicker(parsed.lat, parsed.lng);
+      }
+
+      map.on('click', (e: any) => {
+        const lat = Number(e.latlng.lat);
+        const lng = Number(e.latlng.lng);
+        this.pickedGpsCoords = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        this.placerMarqueurPicker(lat, lng);
+      });
+
+      setTimeout(() => map.invalidateSize(), 50);
+    } catch {
+      this.notifier('error', 'Impossible de charger la carte interactive.');
+    }
+  }
+
+  private destroyPickerLeafletMap(): void {
+    if (this.pickerMapInstance) {
+      this.pickerMapInstance.remove();
+      this.pickerMapInstance = null;
+      this.pickerMarkerInstance = null;
+    }
   }
 
   getGoogleMapsUrl(coords?: string | null): string {
@@ -169,7 +363,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       const map = L.map(container).setView([lat, lng], 16);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap',
+        attribution: '© OpenStreetMap',
       }).addTo(map);
       const label = `${this.selectedGpsClient?.nom ?? ''} ${this.selectedGpsClient?.prenom ?? ''}`.trim();
       L.marker([lat, lng])
@@ -223,6 +417,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.clearToast();
     this.destroyLeafletMap();
+    this.destroyPickerLeafletMap();
   }
 
   ngOnInit(): void {
@@ -258,20 +453,27 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       next: (clients) => {
         const anciensEtats = new Map<number, boolean>();
         this.clients.forEach((c) => {
-          if (c.id && c.desactive !== undefined) {
-            anciensEtats.set(c.id, Boolean(c.desactive));
+          if (c.id) {
+            anciensEtats.set(c.id, this.isClientSuspendu(c));
           }
         });
 
-        this.clients = clients.map((c) => ({
-          ...c,
-          desactive:
-            c.desactive !== undefined
-              ? Boolean(c.desactive)
+        this.clients = (clients ?? []).map((rawClient) => {
+          const c = rawClient as ClientWithDisabled;
+          const etatRecu = c.disabled !== undefined ? c.disabled : c.desactive;
+          const etatFinal =
+            etatRecu !== undefined
+              ? Boolean(etatRecu)
               : c.id
                 ? Boolean(anciensEtats.get(c.id))
-                : false,
-        }));
+                : false;
+
+          return {
+            ...c,
+            disabled: etatFinal,
+            desactive: etatFinal,
+          };
+        });
 
         this.clients.forEach((client) => {
           if (client.id && (!client.abonnements || client.abonnements.length === 0)) {
@@ -303,7 +505,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  toggleHistorique(client: Client): void {
+  toggleHistorique(client: ClientWithDisabled): void {
     if (!client.id) {
       return;
     }
@@ -317,7 +519,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.chargerHistoriqueClient(client, true, false);
   }
 
-  chargerHistoriqueClient(client: Client, showSpinner = false, notifySuccess = false): void {
+  chargerHistoriqueClient(client: ClientWithDisabled, showSpinner = false, notifySuccess = false): void {
     if (!client.id) {
       return;
     }
@@ -342,7 +544,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  getAbonnementsTries(client: Client): Abonnement[] {
+  getAbonnementsTries(client: ClientWithDisabled): Abonnement[] {
     const abos = client.abonnements ?? [];
     return [...abos].sort((a, b) => {
       const dateA = this.parseDateMs(a.expiration || a.dateCreation || a.activation);
@@ -351,58 +553,62 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  appliquerFiltres(): void {
-    const q = this.searchQuery.trim().toLowerCase();
+appliquerFiltres(): void {
+  const q = this.searchQuery.trim().toLowerCase();
 
-    const resultats = this.clients.filter((c) => {
-      const dernierAbo = this.getDernierAbonnement(c);
-      const matchText =
-        !q ||
-        c.nom.toLowerCase().includes(q) ||
-        c.prenom.toLowerCase().includes(q) ||
-        c.telephone.toLowerCase().includes(q) ||
-        (c.macAdresse && c.macAdresse.toLowerCase().includes(q)) ||
-        (c.email && c.email.toLowerCase().includes(q)) ||
-        (c.positionGps && c.positionGps.toLowerCase().includes(q)) ||
-        (dernierAbo?.profilOffre && dernierAbo.profilOffre.toLowerCase().includes(q));
+  const resultats = this.clients.filter((c) => {
+    const dernierAbo = this.getDernierAbonnement(c);
+    const matchText =
+      !q ||
+      c.nom.toLowerCase().includes(q) ||
+      c.prenom.toLowerCase().includes(q) ||
+      c.telephone.toLowerCase().includes(q) ||
+      (c.macAdresse && c.macAdresse.toLowerCase().includes(q)) ||
+      (c.email && c.email.toLowerCase().includes(q)) ||
+      (c.positionGps && c.positionGps.toLowerCase().includes(q)) ||
+      (dernierAbo?.profilOffre && dernierAbo.profilOffre.toLowerCase().includes(q));
 
-      if (!matchText) {
-        return false;
-      }
-
-      const statut = this.getStatutAbonnement(c);
-      if (this.filtreStatut === 'ACTIFS') {
-        return statut.code !== 'ROUGE_VIF';
-      }
-      if (this.filtreStatut === 'EXPIRES') {
-        return statut.code === 'ROUGE_VIF';
-      }
-      return true;
-    });
-
-    if (this.triJoursRestants !== 'AUCUN') {
-      resultats.sort((a, b) => {
-        const diffJours = this.getValeurTriJours(a) - this.getValeurTriJours(b);
-        if (diffJours !== 0) {
-          return this.triJoursRestants === 'CROISSANT' ? diffJours : -diffJours;
-        }
-        const expA = this.getExpirationMsClient(a);
-        const expB = this.getExpirationMsClient(b);
-        return this.triJoursRestants === 'CROISSANT' ? expA - expB : expB - expA;
-      });
+    if (!matchText) {
+      return false;
     }
 
-    this.filteredClients = resultats;
+    const suspendu = this.isClientSuspendu(c);
+    if (this.filtreStatut === 'DESACTIVES') {
+      return suspendu;
+    }
+
+    const statut = this.getStatutAbonnement(c);
+    if (this.filtreStatut === 'ACTIFS') {
+      return !suspendu && statut.code !== 'ROUGE_VIF';
+    }
+    if (this.filtreStatut === 'EXPIRES') {
+      return !suspendu && statut.code === 'ROUGE_VIF';
+    }
+    return true;
+  });
+
+  if (this.triJoursRestants !== 'AUCUN') {
+    resultats.sort((a, b) => {
+      const diffJours = this.getValeurTriJours(a) - this.getValeurTriJours(b);
+      if (diffJours !== 0) {
+        return this.triJoursRestants === 'CROISSANT' ? diffJours : -diffJours;
+      }
+      const expA = this.getExpirationMsClient(a);
+      const expB = this.getExpirationMsClient(b);
+      return this.triJoursRestants === 'CROISSANT' ? expA - expB : expB - expA;
+    });
   }
 
-  private getValeurTriJours(client: Client): number {
+  this.filteredClients = resultats;
+}
+  private getValeurTriJours(client: ClientWithDisabled): number {
     if (this.isClientSuspendu(client)) {
       return this.triJoursRestants === 'CROISSANT' ? Number.MAX_SAFE_INTEGER : Number.MIN_SAFE_INTEGER;
     }
     return this.getStatutAbonnement(client).joursRestants ?? 0;
   }
 
-  private getExpirationMsClient(client: Client): number {
+  private getExpirationMsClient(client: ClientWithDisabled): number {
     if (this.isClientSuspendu(client)) {
       return this.triJoursRestants === 'CROISSANT' ? Number.MAX_SAFE_INTEGER : Number.MIN_SAFE_INTEGER;
     }
@@ -411,7 +617,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     return Number.isNaN(ms) ? 0 : ms;
   }
 
-  getDernierAbonnement(client: Client): Abonnement | null {
+  getDernierAbonnement(client: ClientWithDisabled): Abonnement | null {
     const abos = client.abonnements ?? [];
     if (abos.length === 0) {
       return null;
@@ -423,7 +629,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     })[0];
   }
 
-  getStatutAbonnement(client: Client): StatutAbonnementInfo {
+  getStatutAbonnement(client: ClientWithDisabled): StatutAbonnementInfo {
     return this.getStatutPourAbonnement(this.getDernierAbonnement(client));
   }
 
@@ -503,7 +709,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     };
   }
 
-  getRowClass(client: Client): string {
+  getRowClass(client: ClientWithDisabled): string {
     if (this.isClientSuspendu(client)) {
       return 'row-desactive';
     }
@@ -536,7 +742,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
-  basculerSuspensionClient(client: Client): void {
+  basculerSuspensionClient(client: ClientWithDisabled): void {
     if (!client.id || this.disablingClientId === client.id) {
       return;
     }
@@ -559,7 +765,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     action$.subscribe({
       next: () => {
-        client.desactive = !estSuspendu;
+        this.setClientSuspenduEtat(client, !estSuspendu);
         this.disablingClientId = null;
         this.appliquerFiltres();
         this.notifier(
@@ -583,171 +789,135 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   }
 
   ouvrirNouveauClient(): void {
-    this.editingClientId = null;
-    this.clientForm = this.resetClientForm();
+    this.newClientForm = this.resetClientForm();
     this.nouveauClientProfilOffre = this.offresDisponibles[0] ?? 'Starter';
     this.chargerProfilsMikrotik(false);
-    this.showClientModal = true;
+    this.showNewClientModal = true;
   }
 
-  ouvrirEditionClient(client: Client): void {
+  creerNouveauClient(): void {
+    const payload: ClientWithDisabled & { profilOffre?: string } = {
+      ...this.newClientForm,
+      macAdresse: this.newClientForm.macAdresse?.trim()
+        ? this.newClientForm.macAdresse.trim().toUpperCase()
+        : null,
+      profilOffre: this.nouveauClientProfilOffre,
+    };
+
+    this.api.createClient(payload).subscribe({
+      next: () => {
+        this.showNewClientModal = false;
+        this.chargerDonnees(false);
+        this.notifier('success', 'Nouveau client créé avec succès.');
+      },
+      error: (err) => {
+        console.error('Erreur création client', err);
+        this.notifier('error', 'Échec de la création du client.');
+      },
+    });
+  }
+
+  ouvrirPopupUpdate(client: ClientWithDisabled, abo?: Abonnement | null): void {
     if (this.isClientSuspendu(client)) {
       return;
     }
-    this.editingClientId = client.id ?? null;
-    this.clientForm = {
+    this.updatingClient = client;
+    this.updateClientForm = {
+      id: client.id,
       nom: client.nom,
       prenom: client.prenom,
       positionGps: client.positionGps ?? '',
       email: client.email ?? '',
       telephone: client.telephone,
       macAdresse: client.macAdresse ?? '',
+      disabled: this.isClientSuspendu(client),
+      desactive: this.isClientSuspendu(client),
     };
-    this.showClientModal = true;
+
+    const cibleAbo = abo ?? this.getDernierAbonnement(client);
+    const offreCourante = cibleAbo?.profilOffre ?? this.offresDisponibles[0] ?? 'Starter';
+    const defaultActivation = this.toInputDateTime(new Date());
+    const defaultExpiration = this.toInputDateTime(
+      new Date(Date.now() + this.dureeCycleJours * this.msParJour)
+    );
+
+    this.updatingAboId = cibleAbo?.id ?? null;
+    this.updateAboForm = {
+      id: cibleAbo?.id,
+      activation: cibleAbo?.activation
+        ? this.toInputDateTime(new Date(this.parseDateMs(cibleAbo.activation)))
+        : defaultActivation,
+      expiration: cibleAbo?.expiration
+        ? this.toInputDateTime(new Date(this.parseDateMs(cibleAbo.expiration)))
+        : defaultExpiration,
+      profilOffre: this.offresDisponibles.includes(offreCourante)
+        ? offreCourante
+        : (this.offresDisponibles[0] ?? 'Starter'),
+      commentaire: cibleAbo?.commentaire ?? '',
+      puissanceSignal:
+        cibleAbo?.puissanceSignal !== null && cibleAbo?.puissanceSignal !== undefined
+          ? Number(cibleAbo.puissanceSignal)
+          : null,
+    };
+
+    this.showUpdateModal = true;
   }
 
-  sauvegarderClient(): void {
-    const payload: Client & { profilOffre?: string } = {
-      ...this.clientForm,
-      macAdresse: this.clientForm.macAdresse?.trim()
-        ? this.clientForm.macAdresse.trim().toUpperCase()
+  sauvegarderMiseAJourComplete(): void {
+    if (!this.updatingClient?.id || this.savingUpdate) {
+      return;
+    }
+
+    this.savingUpdate = true;
+
+    const clientPayload: ClientWithDisabled & { puissanceSignal?: number | null } = {
+      ...this.updateClientForm,
+      macAdresse: this.updateClientForm.macAdresse?.trim()
+        ? this.updateClientForm.macAdresse.trim().toUpperCase()
         : null,
-      ...(!this.editingClientId ? { profilOffre: this.nouveauClientProfilOffre } : {}),
+      puissanceSignal:
+        this.updateAboForm.puissanceSignal !== null && this.updateAboForm.puissanceSignal !== undefined
+          ? this.updateAboForm.puissanceSignal
+          : null,
     };
 
-    if (this.editingClientId) {
-      this.api.updateClient(this.editingClientId, payload).subscribe({
-        next: () => {
-          this.showClientModal = false;
-          this.chargerDonnees(false);
-          this.notifier('success', 'Client mis à jour avec succès.');
-        },
-        error: (err) => {
-          console.error('Erreur mise à jour client', err);
-          this.notifier('error', 'Échec de la mise à jour du client.');
-        },
-      });
-    } else {
-      this.api.createClient(payload).subscribe({
-        next: () => {
-          this.showClientModal = false;
-          this.chargerDonnees(false);
-          this.notifier('success', 'Nouveau client créé avec succès.');
-        },
-        error: (err) => {
-          console.error('Erreur création client', err);
-          this.notifier('error', 'Échec de la création du client.');
-        },
-      });
-    }
-  }
+    const aboPayload: Abonnement = {
+      activation: this.updateAboForm.activation || null,
+      expiration: this.updateAboForm.expiration || null,
+      profilOffre: this.updateAboForm.profilOffre?.trim() || this.offresDisponibles[0] || 'Starter',
+      commentaire: this.updateAboForm.commentaire?.trim() || null,
+      puissanceSignal: this.updateAboForm.puissanceSignal,
+    };
 
-  supprimerClient(client: Client): void {
-    if (!client.id || this.isClientSuspendu(client)) {
-      return;
-    }
-    if (!confirm(`Supprimer le client ${client.prenom} ${client.nom} et tous ses abonnements ?`)) {
-      return;
-    }
-    this.api.deleteClient(client.id).subscribe({
+    const abo$ = this.updatingAboId
+      ? this.api.updateAbonnement(this.updatingAboId, aboPayload)
+      : this.api.createAbonnement(this.updatingClient.id, aboPayload);
+
+    forkJoin({
+      client: this.api.updateClient(this.updatingClient.id, clientPayload),
+      abonnement: abo$,
+    }).subscribe({
       next: () => {
-        if (this.expandedClientId === client.id) {
-          this.expandedClientId = null;
-        }
+        this.savingUpdate = false;
+        this.showUpdateModal = false;
+        const targetClient = this.updatingClient;
+        this.updatingClient = null;
+        this.updatingAboId = null;
         this.chargerDonnees(false);
-        this.notifier('success', `Client ${client.prenom} ${client.nom} supprimé.`);
+        if (targetClient && this.expandedClientId === targetClient.id) {
+          this.chargerHistoriqueClient(targetClient, false, false);
+        }
+        this.notifier('success', 'Client et abonnement mis à jour avec succès.');
       },
       error: (err) => {
-        console.error('Erreur suppression client', err);
-        this.notifier('error', 'Échec de la suppression du client.');
+        console.error('Erreur mise à jour client/abonnement', err);
+        this.savingUpdate = false;
+        this.notifier('error', 'Échec de la mise à jour du client ou de l’abonnement.');
       },
     });
   }
 
-  ouvrirNouvelAbonnement(client: Client): void {
-    if (this.isClientSuspendu(client)) {
-      return;
-    }
-    this.selectedClientForAbo = client;
-    this.editingAboId = null;
-    const nowIso = this.toInputDateTime(new Date());
-    const plus30Jours = this.toInputDateTime(
-      new Date(Date.now() + this.dureeCycleJours * this.msParJour)
-    );
-    const dernierOffre = this.getDernierAbonnement(client)?.profilOffre ?? this.offresDisponibles[0] ?? 'Starter';
-    this.aboForm = {
-      activation: nowIso,
-      expiration: plus30Jours,
-      profilOffre: this.offresDisponibles.includes(dernierOffre)
-        ? dernierOffre
-        : (this.offresDisponibles[0] ?? 'Starter'),
-      commentaire: '',
-      puissanceSignal: null,
-    };
-    this.showAboModal = true;
-  }
-
-  ouvrirEditionAbonnement(client: Client, abo: Abonnement): void {
-    if (this.isClientSuspendu(client)) {
-      return;
-    }
-    this.selectedClientForAbo = client;
-    this.editingAboId = abo.id ?? null;
-    const offreCourante = abo.profilOffre ?? this.offresDisponibles[0] ?? 'Starter';
-    this.aboForm = {
-      id: abo.id,
-      activation: abo.activation ? this.toInputDateTime(new Date(this.parseDateMs(abo.activation))) : null,
-      expiration: abo.expiration ? this.toInputDateTime(new Date(this.parseDateMs(abo.expiration))) : null,
-      profilOffre: this.offresDisponibles.includes(offreCourante)
-        ? offreCourante
-        : (this.offresDisponibles[0] ?? 'Starter'),
-      commentaire: abo.commentaire ?? '',
-      puissanceSignal: abo.puissanceSignal ?? null,
-    };
-    this.showAboModal = true;
-  }
-
-  sauvegarderAbonnement(): void {
-    if (!this.selectedClientForAbo?.id) {
-      return;
-    }
-
-    const payload: Abonnement = {
-      activation: this.aboForm.activation || null,
-      expiration: this.aboForm.expiration || null,
-      profilOffre: this.aboForm.profilOffre?.trim() || this.offresDisponibles[0] || 'Starter',
-      commentaire: this.aboForm.commentaire?.trim() || null,
-      puissanceSignal: this.aboForm.puissanceSignal,
-    };
-
-    if (this.editingAboId) {
-      this.api.updateAbonnement(this.editingAboId, payload).subscribe({
-        next: () => {
-          this.showAboModal = false;
-          this.chargerDonnees(false);
-          this.notifier('success', 'Abonnement mis à jour avec succès.');
-        },
-        error: (err) => {
-          console.error('Erreur mise à jour abonnement', err);
-          this.notifier('error', 'Échec de la mise à jour de l’abonnement.');
-        },
-      });
-    } else {
-      this.api.createAbonnement(this.selectedClientForAbo.id, payload).subscribe({
-        next: () => {
-          this.showAboModal = false;
-          this.chargerDonnees(false);
-          this.notifier('success', 'Nouvel abonnement créé avec succès.');
-        },
-        error: (err) => {
-          console.error('Erreur création abonnement', err);
-          this.notifier('error', 'Échec de la création de l’abonnement.');
-        },
-      });
-    }
-  }
-
-  renouvelerPlus30Jours(client: Client, abo: Abonnement | null): void {
+  renouvelerPlus30Jours(client: ClientWithDisabled, abo: Abonnement | null): void {
     if (!abo?.id || this.renewingAboId === abo.id || this.isClientSuspendu(client)) {
       return;
     }
@@ -779,7 +949,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  supprimerAbonnement(client: Client, aboId?: number): void {
+  supprimerAbonnement(client: ClientWithDisabled, aboId?: number): void {
     if (!aboId || this.isClientSuspendu(client)) {
       return;
     }
@@ -813,7 +983,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     return Number.isNaN(parsed) ? NaN : parsed;
   }
 
-  private resetClientForm(): Client {
+  private resetClientForm(): ClientWithDisabled {
     return {
       nom: '',
       prenom: '',
@@ -821,6 +991,8 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       email: '',
       telephone: '',
       macAdresse: '',
+      disabled: false,
+      desactive: false,
     };
   }
 
