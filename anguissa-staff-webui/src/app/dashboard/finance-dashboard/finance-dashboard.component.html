@@ -27,14 +27,14 @@
     <div>
       <div class="header-top-row">
         <button type="button" class="btn-back" (click)="retourDashboardPrecedent()">← Retour</button>
-        <h2 *ngIf="vueActive === 'partenaires'">Dashboard Partenaires — Aperçu, Avances & Traçabilité</h2>
+        <h2 *ngIf="vueActive === 'partenaires'">Dashboard Partenaires — Aperçu, Versements & Avances</h2>
         <h2 *ngIf="vueActive === 'etat-mensuel'">État Mensuel — Promoteur & Prestataires</h2>
       </div>
       <p *ngIf="vueActive === 'partenaires'">
-        Aperçu des parts mensuelles partenaires, réclamations/avances anticipées, ajustements et historique des transits
+        Versements libres du prestataire, avances du promoteur (plafonnées au dû prestataire) et gestion des pourcentages
       </p>
       <p *ngIf="vueActive === 'etat-mensuel'">
-        Suivi des renouvellements, parts mensuelles, tarifs des packages et commissions partenaires
+        Suivi des créations clients, renouvellements, répartition prorata, encaissements différés, versements et avances
       </p>
     </div>
 
@@ -50,17 +50,16 @@
     </div>
   </header>
 
-  <!-- ================= VUE 1 : DASHBOARD PARTENAIRES ================= -->
   <ng-container *ngIf="vueActive === 'partenaires'">
     <section class="kpi-grid">
       <div class="kpi-card">
         <span class="kpi-label">Part mensuelle due partenaires ({{ moisSelectionne }})</span>
-        <strong class="kpi-value">{{ getTotalPartDuePartenaires() | number : '1.0-0' }} FCFA</strong>
+        <strong class="kpi-value">{{ fmt(getTotalPartDuePartenaires()) }} FCFA</strong>
         <small>{{ getApercuPartenaires().length }} partenaire(s) suivi(s)</small>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">Déjà versé / Avances ({{ moisSelectionne }})</span>
-        <strong class="kpi-value">{{ getTotalDejaVersePartenaires() | number : '1.0-0' }} FCFA</strong>
+        <span class="kpi-label">Déjà reversé au promoteur ({{ moisSelectionne }})</span>
+        <strong class="kpi-value">{{ fmt(getTotalDejaVersePartenaires()) }} FCFA</strong>
         <small>Cumul des versements enregistrés</small>
       </div>
       <div class="kpi-card">
@@ -70,15 +69,15 @@
           [class.solde-positif]="getTotalResteAPayerPartenaires() > 0"
           [class.solde-negatif]="getTotalResteAPayerPartenaires() < 0"
         >
-          {{ getTotalResteAPayerPartenaires() | number : '1.0-0' }} FCFA
+          {{ fmt(getTotalResteAPayerPartenaires()) }} FCFA
         </strong>
-        <small>Solde net dû après avances et ajustements</small>
+        <small>Plafond max d'avance promoteur par partenaire</small>
       </div>
     </section>
 
     <section class="card-block">
       <div class="section-header-flex">
-        <h3>Aperçu par partenaire & gestion des avances / ajustements ({{ moisSelectionne }})</h3>
+        <h3>Aperçu par partenaire — Versements & Avances ({{ moisSelectionne }})</h3>
         <button
           type="button"
           class="btn-secondary"
@@ -93,7 +92,9 @@
           <div class="partner-card-top">
             <div>
               <h4>{{ p.prestataireNom }}</h4>
-              <span class="partner-meta">Taux : {{ p.tauxCommission }} % • {{ p.nbRenouvellements }} opération(s)</span>
+              <span class="partner-meta">
+                Taux : {{ p.tauxCommission }} % • {{ p.nbRenouvellements }} opération(s) • Avance max promoteur : {{ fmt(getMontantMaxAvancePromoteur(p)) }} FCFA
+              </span>
             </div>
             <button
               type="button"
@@ -107,11 +108,11 @@
           <div class="partner-metrics-row">
             <div>
               <span class="metric-label">Part mensuelle due</span>
-              <strong>{{ p.partPrestataireFcfa | number : '1.0-0' }} FCFA</strong>
+              <strong>{{ fmt(p.partPrestataireFcfa) }} FCFA</strong>
             </div>
             <div>
-              <span class="metric-label">Déjà versé</span>
-              <strong>{{ (p.montantVerseFcfa ?? 0) | number : '1.0-0' }} FCFA</strong>
+              <span class="metric-label">Déjà reversé</span>
+              <strong>{{ fmt(p.montantVerseFcfa ?? 0) }} FCFA</strong>
             </div>
             <div>
               <span class="metric-label">Reste à payer</span>
@@ -119,29 +120,31 @@
                 [class.solde-positif]="getResteAPayer(p) > 0"
                 [class.solde-negatif]="getResteAPayer(p) < 0"
               >
-                {{ getResteAPayer(p) | number : '1.0-0' }} FCFA
+                {{ fmt(getResteAPayer(p)) }} FCFA
               </strong>
             </div>
           </div>
 
           <div class="inline-ajustement">
             <select
-              aria-label="Type de mouvement financier"
+              name="type-card-{{ p.prestataireId }}"
+              aria-label="Type de transaction partenaire"
               [(ngModel)]="getAjustementDraft(p.prestataireId).typeMouvement"
             >
-              <option value="VERSEMENT_ANTICIPE">Avance / Versement</option>
-              <option value="AJUSTEMENT_HAUSSE">Ajustement (+)</option>
-              <option value="AJUSTEMENT_BAISSE">Correction / Retrait (-)</option>
+              <option value="VERSEMENT">Versement (Prestataire → Promoteur)</option>
+              <option value="AVANCE">Avance (Promoteur → Prestataire)</option>
             </select>
             <input
-              type="number"
-              step="100"
+              type="text"
+              inputmode="numeric"
+              name="montant-card-{{ p.prestataireId }}"
               placeholder="Montant FCFA"
               [(ngModel)]="getAjustementDraft(p.prestataireId).montant"
             />
             <input
               type="text"
-              placeholder="Motif / Réf. transit"
+              name="motif-card-{{ p.prestataireId }}"
+              placeholder="Motif / Réf."
               [(ngModel)]="getAjustementDraft(p.prestataireId).motif"
             />
             <button
@@ -164,7 +167,7 @@
     <section class="card-block">
       <div class="section-header-flex">
         <h3>
-          Historique des transits & ajustements d'argent ({{ moisSelectionne }})
+          Historique des versements & avances ({{ moisSelectionne }})
           <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId !== null">
             — {{ getNomPrestataire(prestataireFiltreHistoriqueId) }}
           </span>
@@ -184,10 +187,9 @@
           <thead>
             <tr>
               <th class="col-left">Date / Heure</th>
-              <th class="col-left">Prestataire</th>
-              <th class="col-left">Type</th>
+              <th class="col-left">Bénéficiaire</th>
+              <th class="col-left">Transaction</th>
               <th class="col-right">Montant</th>
-              <th class="col-right">Avant → Après (Dû)</th>
               <th class="col-left">Motif / Traçabilité</th>
               <th class="col-left">Auteur</th>
             </tr>
@@ -198,21 +200,15 @@
               <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
               <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
               <td class="col-right">
-                <strong [class.solde-negatif]="h.montant < 0" [class.solde-positif]="h.montant > 0">
-                  {{ h.montant | number : '1.0-0' }}
+                <strong [class.solde-negatif]="h.typeMouvement === 'AVANCE'" [class.solde-positif]="h.typeMouvement === 'VERSEMENT'">
+                  {{ fmt(h.montant) }}
                 </strong>
-              </td>
-              <td class="col-right">
-                <span *ngIf="h.montantAvant != null && h.montantApres != null">
-                  {{ h.montantAvant | number : '1.0-0' }} → {{ h.montantApres | number : '1.0-0' }}
-                </span>
-                <span *ngIf="h.montantAvant == null || h.montantApres == null">—</span>
               </td>
               <td class="col-left">{{ h.motif || '—' }}</td>
               <td class="col-left">{{ h.auteur || 'Système' }}</td>
             </tr>
             <tr *ngIf="getHistoriqueFiltre().length === 0">
-              <td colspan="7" class="empty col-center">Aucun transit ou ajustement enregistré pour cette sélection.</td>
+              <td colspan="6" class="empty col-center">Aucune transaction enregistrée pour cette sélection.</td>
             </tr>
           </tbody>
         </table>
@@ -220,12 +216,13 @@
     </section>
 
     <section class="card-block">
-      <h3>Prestataires & % commission mensuelle</h3>
+      <h3>Prestataires & % commission (persisté en base)</h3>
       <div class="prestataire-create">
-        <input type="text" placeholder="Nom prestataire" [(ngModel)]="nouveauPrestataire.nom" />
-        <input type="text" placeholder="Téléphone" [(ngModel)]="nouveauPrestataire.telephone" />
+        <input type="text" name="newPrNom" placeholder="Nom prestataire" [(ngModel)]="nouveauPrestataire.nom" />
+        <input type="text" name="newPrTel" placeholder="Téléphone" [(ngModel)]="nouveauPrestataire.telephone" />
         <input
           type="number"
+          name="newPrPct"
           min="0"
           max="100"
           step="1"
@@ -240,27 +237,35 @@
           <thead>
             <tr>
               <th class="col-left">Prestataire</th>
-              <th class="col-right">Commission</th>
+              <th class="col-right">Commission (%)</th>
               <th class="col-center">Action</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let pr of prestataires">
+            <tr *ngFor="let pr of prestataires; let idx = index; trackBy: trackByPrestataireEntityId">
               <td class="col-left"><strong>{{ pr.nom }}</strong></td>
               <td class="col-right">
                 <div class="inline-cell-right">
                   <input
                     type="number"
+                    name="prPct-{{ pr.id ?? idx }}"
                     min="0"
                     max="100"
-                    step="1"
+                    step="0.5"
                     [(ngModel)]="pr.pourcentageCommission"
                   />
                   <span class="unit">%</span>
                 </div>
               </td>
               <td class="col-center">
-                <button type="button" class="btn-save" (click)="mettreAJourPrestataire(pr)">MAJ %</button>
+                <button
+                  type="button"
+                  class="btn-save"
+                  [disabled]="savingPourcentageId === pr.id"
+                  (click)="mettreAJourPrestataire(pr)"
+                >
+                  {{ savingPourcentageId === pr.id ? '...' : 'Enregistrer %' }}
+                </button>
               </td>
             </tr>
             <tr *ngIf="prestataires.length === 0">
@@ -272,22 +277,21 @@
     </section>
   </ng-container>
 
-  <!-- ================= VUE 2 : ÉTAT MENSUEL ================= -->
   <ng-container *ngIf="vueActive === 'etat-mensuel'">
     <section class="kpi-grid" *ngIf="resume">
       <div class="kpi-card">
         <span class="kpi-label">Total opérations ({{ resume.moisComptable }})</span>
-        <strong class="kpi-value">{{ resume.montantBrutTotalFcfa | number : '1.0-0' }} FCFA</strong>
-        <small>{{ resume.nbRenouvellements }} opération(s)</small>
+        <strong class="kpi-value">{{ fmt(montantBrutAfficheFcfa) }} FCFA</strong>
+        <small>{{ totalOperationsAffiche }} opération(s) tracée(s)</small>
       </div>
       <div class="kpi-card promoteur">
         <span class="kpi-label">Part mensuelle Promoteur</span>
-        <strong class="kpi-value">{{ resume.partPromoteurTotalFcfa | number : '1.0-0' }} FCFA</strong>
-        <small>100% clients promoteur + reste partenaires</small>
+        <strong class="kpi-value">{{ fmt(partPromoteurAfficheFcfa) }} FCFA</strong>
+        <small>100% clients promoteur + prorata + versements</small>
       </div>
       <div class="kpi-card prestataire">
         <span class="kpi-label">Commissions Prestataires</span>
-        <strong class="kpi-value">{{ getTotalPartDuePartenaires() | number : '1.0-0' }} FCFA</strong>
+        <strong class="kpi-value">{{ fmt(getTotalPartDuePartenaires()) }} FCFA</strong>
         <small>{{ getApercuPartenaires().length }} partenaire(s) suivi(s) sur le mois</small>
       </div>
     </section>
@@ -309,48 +313,66 @@
           <thead>
             <tr>
               <th class="col-left">Prestataire</th>
-              <th class="col-center">Taux</th>
+              <th class="col-center">Taux (%)</th>
               <th class="col-center">Opér.</th>
               <th class="col-right">Montant brut</th>
-              <th class="col-right">Part mensuelle due</th>
-              <th class="col-right">Déjà versé</th>
-              <th class="col-right">Reste à payer</th>
-              <th class="col-left">Versement / Ajustement</th>
+              <th class="col-right">Avance max</th>
+              <th class="col-right">Part due</th>
+              <th class="col-right">Déjà reversé</th>
+              <th class="col-left">Versement / Avance</th>
               <th class="col-center">Actions</th>
             </tr>
           </thead>
           <tbody>
             <tr *ngFor="let p of getApercuPartenaires(); trackBy: trackByPrestataireId">
               <td class="col-left"><strong>{{ p.prestataireNom }}</strong></td>
-              <td class="col-center">{{ p.tauxCommission }} %</td>
-              <td class="col-center">{{ p.nbRenouvellements }}</td>
-              <td class="col-right">{{ p.montantBrutFcfa | number : '1.0-0' }}</td>
-              <td class="col-right"><strong>{{ p.partPrestataireFcfa | number : '1.0-0' }}</strong></td>
-              <td class="col-right">{{ (p.montantVerseFcfa ?? 0) | number : '1.0-0' }}</td>
-              <td class="col-right">
-                <strong [class.solde-positif]="getResteAPayer(p) > 0" [class.solde-negatif]="getResteAPayer(p) < 0">
-                  {{ getResteAPayer(p) | number : '1.0-0' }}
-                </strong>
+              <td class="col-center">
+                <div class="inline-cell-right">
+                  <input
+                    type="number"
+                    name="taux-row-{{ p.prestataireId }}"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    [(ngModel)]="p.tauxCommission"
+                  />
+                  <span class="unit">%</span>
+                  <button
+                    type="button"
+                    class="btn-secondary"
+                    [disabled]="savingPourcentageId === p.prestataireId"
+                    (click)="mettreAJourPourcentageLigne(p.prestataireId, p.tauxCommission)"
+                  >
+                    {{ savingPourcentageId === p.prestataireId ? '...' : 'Sauver %' }}
+                  </button>
+                </div>
               </td>
+              <td class="col-center">{{ p.nbRenouvellements }}</td>
+              <td class="col-right">{{ fmt(p.montantBrutFcfa) }}</td>
+              <td class="col-right">{{ fmt(getMontantMaxAvancePromoteur(p)) }}</td>
+              <td class="col-right"><strong>{{ fmt(p.partPrestataireFcfa) }}</strong></td>
+              <td class="col-right">{{ fmt(p.montantVerseFcfa ?? 0) }}</td>
               <td class="col-left">
                 <div class="inline-ajustement">
                   <select
-                    aria-label="Type de mouvement financier"
+                    name="type-row-{{ p.prestataireId }}"
+                    aria-label="Type de transaction partenaire"
                     [(ngModel)]="getAjustementDraft(p.prestataireId).typeMouvement"
                   >
-                    <option value="VERSEMENT_ANTICIPE">Avance / Versement</option>
-                    <option value="AJUSTEMENT_HAUSSE">Ajustement (+)</option>
-                    <option value="AJUSTEMENT_BAISSE">Correction / Retrait (-)</option>
+                    <option value="VERSEMENT">Versement (Prestataire → Promoteur)</option>
+                    <option value="AVANCE">Avance (Promoteur → Prestataire)</option>
                   </select>
                   <input
-                    type="number"
-                    step="100"
+                    type="text"
+                    inputmode="numeric"
+                    name="montant-row-{{ p.prestataireId }}"
                     placeholder="Montant"
                     [(ngModel)]="getAjustementDraft(p.prestataireId).montant"
                   />
                   <input
                     type="text"
-                    placeholder="Motif / Réf. transit"
+                    name="motif-row-{{ p.prestataireId }}"
+                    placeholder="Motif / Réf."
                     [(ngModel)]="getAjustementDraft(p.prestataireId).motif"
                   />
                 </div>
@@ -398,11 +420,17 @@
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let t of tarifs">
+              <tr *ngFor="let t of tarifs; let idx = index">
                 <td class="col-left"><strong>{{ t.profilOffre }}</strong></td>
                 <td class="col-right">
                   <div class="inline-cell-right">
-                    <input type="number" min="0" step="500" [(ngModel)]="t.montantFcfa" />
+                    <input
+                      type="number"
+                      name="tarifMontant-{{ t.id ?? idx }}"
+                      min="0"
+                      step="500"
+                      [(ngModel)]="t.montantFcfa"
+                    />
                     <span class="unit">FCFA</span>
                   </div>
                 </td>
@@ -420,15 +448,40 @@
     </section>
 
     <section class="card-block" *ngIf="resume">
-      <h3>Journal des mouvements du mois ({{ resume.moisComptable }})</h3>
+      <div class="section-header-flex">
+        <h3>Journal complet des mouvements du mois ({{ resume.moisComptable }})</h3>
+        <div class="inline-ajustement">
+          <label for="filtreBeneficiaireJournalSelect">Bénéficiaire :</label>
+          <select
+            id="filtreBeneficiaireJournalSelect"
+            name="filtreBeneficiaireJournal"
+            aria-label="Filtrer le journal des mouvements par bénéficiaire"
+            [(ngModel)]="filtreBeneficiaireJournal"
+            (ngModelChange)="appliquerFiltreJournal()"
+          >
+            <option value="TOUS">Tous les bénéficiaires</option>
+            <option *ngFor="let ben of getOptionsBeneficiairesJournal()" [value]="ben">
+              {{ ben }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="btn-secondary"
+            *ngIf="filtreBeneficiaireJournal !== 'TOUS'"
+            (click)="filtreBeneficiaireJournal = 'TOUS'; appliquerFiltreJournal()"
+          >
+            Réinitialiser
+          </button>
+        </div>
+      </div>
       <div class="table-scroll-x">
         <table class="data-table">
           <thead>
             <tr>
               <th class="col-left">Date</th>
-              <th class="col-left">Client</th>
-              <th class="col-center">Origine</th>
-              <th class="col-left">Prestataire</th>
+              <th class="col-left">Client / Libellé</th>
+              <th class="col-left">Origine</th>
+              <th class="col-left">Bénéficiaire</th>
               <th class="col-left">Package</th>
               <th class="col-right">Montant</th>
               <th class="col-right">Part Prestataire</th>
@@ -439,15 +492,15 @@
             <tr *ngFor="let m of mouvements; trackBy: trackByMouvementId">
               <td class="col-left">{{ m.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
               <td class="col-left">{{ m.clientNom }}</td>
-              <td class="col-center">{{ m.sourceType }}</td>
-              <td class="col-left">{{ m.prestataireNom || '—' }}</td>
+              <td class="col-left">{{ m.origineLibelle }}</td>
+              <td class="col-left"><strong>{{ m.beneficiaireNom }}</strong></td>
               <td class="col-left">{{ m.profilOffre }}</td>
-              <td class="col-right">{{ m.montantBrutFcfa | number : '1.0-0' }}</td>
-              <td class="col-right">{{ m.partPrestataireFcfa | number : '1.0-0' }}</td>
-              <td class="col-right"><strong>{{ m.partPromoteurFcfa | number : '1.0-0' }}</strong></td>
+              <td class="col-right">{{ fmt(m.montantBrutFcfa) }}</td>
+              <td class="col-right">{{ fmt(m.partPrestataireFcfa) }}</td>
+              <td class="col-right"><strong>{{ fmt(m.partPromoteurFcfa) }}</strong></td>
             </tr>
             <tr *ngIf="mouvements.length === 0">
-              <td colspan="8" class="empty col-center">Aucun mouvement enregistré pour ce mois.</td>
+              <td colspan="8" class="empty col-center">Aucun mouvement enregistré pour ce bénéficiaire ou ce mois.</td>
             </tr>
           </tbody>
         </table>

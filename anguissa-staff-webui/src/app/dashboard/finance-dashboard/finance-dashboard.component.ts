@@ -36,11 +36,15 @@ export interface ResumePrestataireMensuel {
 }
 
 export interface MouvementFinanceMensuel {
-  id: number;
+  id: number | string;
   moisComptable: string;
   clientNom: string;
   profilOffre: string;
-  sourceType: 'PROMOTEUR' | 'PRESTATAIRE';
+  sourceType: 'PROMOTEUR' | 'PRESTATAIRE' | 'TRANSIT' | 'CREATION_CLIENT';
+  typeMouvement?: string;
+  origineLibelle?: string;
+  beneficiaireNom?: string;
+  prestataireId?: number | null;
   prestataireNom?: string;
   tauxCommission: number;
   montantBrutFcfa: number;
@@ -49,10 +53,7 @@ export interface MouvementFinanceMensuel {
   dateOperation: string;
 }
 
-export type TypeTransitPartenaire =
-  | 'VERSEMENT_ANTICIPE'
-  | 'AJUSTEMENT_HAUSSE'
-  | 'AJUSTEMENT_BAISSE';
+export type TypeTransitPartenaire = 'VERSEMENT' | 'AVANCE';
 
 export interface TransitPartenaireHistorique {
   id?: number;
@@ -70,7 +71,7 @@ export interface TransitPartenaireHistorique {
 
 export interface AjustementDraft {
   typeMouvement: TypeTransitPartenaire;
-  montant: number | null;
+  montant: number | string | null;
   motif: string;
 }
 
@@ -107,13 +108,31 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private notificationTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private vueRouteInitialisee = false;
 
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') {
+      this.declencherActualisationResume();
+    }
+  };
+
+  private readonly onWindowFocus = (): void => {
+    this.declencherActualisationResume();
+  };
+
+  private readonly onFinanceRefreshEvent = (): void => {
+    this.declencherActualisationResume();
+  };
+
   vueActive: VueFinanceType = 'partenaires';
 
   moisSelectionne = new Date().toISOString().slice(0, 7);
   resume: ResumeMensuelFinance | null = null;
+  partPromoteurAfficheFcfa = 0;
+  totalOperationsAffiche = 0;
+  montantBrutAfficheFcfa = 0;
   mouvements: MouvementFinanceMensuel[] = [];
+  filtreBeneficiaireJournal: string = 'TOUS';
   pageMouvements = 0;
-  taillePageMouvements = 100;
+  taillePageMouvements = 200;
   totalMouvements = 0;
   totalPagesMouvements = 0;
   chargementMouvements = false;
@@ -122,10 +141,12 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   historiqueTransits: TransitPartenaireHistorique[] = [];
   prestataireFiltreHistoriqueId: number | null = null;
   savingTransitPrestataireId: number | null = null;
+  savingPourcentageId: number | null = null;
   chargementEnCours = false;
 
   private readonly ajustementsDrafts = new Map<number, AjustementDraft>();
   private apercuPartenaires: ResumePrestataireMensuel[] = [];
+  private mouvementsBrutsMois: MouvementFinanceMensuel[] = [];
   private tousMouvementsMois: MouvementFinanceMensuel[] = [];
 
   nouveauPrestataire: Prestataire = {
@@ -141,6 +162,10 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   notificationKey = 0;
 
   ngOnInit(): void {
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    window.addEventListener('focus', this.onWindowFocus);
+    window.addEventListener('finance:refresh', this.onFinanceRefreshEvent);
+
     this.routeSub = this.route.queryParamMap.subscribe((params) => {
       const vuePrecedente = this.vueActive;
       const qVue = params.get('vue');
@@ -174,6 +199,9 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('focus', this.onWindowFocus);
+    window.removeEventListener('finance:refresh', this.onFinanceRefreshEvent);
     this.routeSub?.unsubscribe();
     this.refreshSub?.unsubscribe();
     this.chargementSub?.unsubscribe();
@@ -181,6 +209,16 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     if (this.notificationTimeoutId) {
       clearTimeout(this.notificationTimeoutId);
     }
+  }
+
+  fmt(valeur: number | string | null | undefined): string {
+    const num = Math.round(Number(valeur ?? 0));
+    if (Number.isNaN(num)) {
+      return '0';
+    }
+    const signe = num < 0 ? '-' : '';
+    const absolu = Math.abs(num).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return `${signe}${absolu}`;
   }
 
   declencherActualisationResume(): void {
@@ -201,19 +239,71 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Montant maximal que le promoteur peut avancer au prestataire = ce qu'il lui doit actuellement.
+   * Les versements venant du prestataire n'ont aucune limite supérieure.
+   */
+  getMontantMaxAvancePromoteur(p: ResumePrestataireMensuel): number {
+    return Math.max(0, Number(p.partPrestataireFcfa ?? 0));
+  }
+
+  getResteAPayer(p: ResumePrestataireMensuel): number {
+    return Number(p.partPrestataireFcfa ?? 0);
+  }
+
+  private determinerBeneficiaire(m: MouvementFinanceMensuel): string {
+    if (m.sourceType === 'TRANSIT') {
+      return (m.prestataireNom ?? '').trim() || 'Promoteur';
+    }
+    if (
+      m.sourceType === 'PRESTATAIRE' ||
+      (m.prestataireId != null && Number(m.prestataireId) > 0)
+    ) {
+      const nom = (m.prestataireNom ?? '').trim();
+      if (nom && nom.toLowerCase() !== 'promoteur') {
+        return nom;
+      }
+    }
+    return 'Promoteur';
+  }
+
+  private determinerOrigineLibelle(m: MouvementFinanceMensuel): string {
+    if (m.origineLibelle && m.origineLibelle.trim()) {
+      return m.origineLibelle.trim();
+    }
+    if (m.typeMouvement && m.typeMouvement.trim()) {
+      return m.typeMouvement.trim();
+    }
+    if (m.sourceType === 'CREATION_CLIENT') {
+      return 'Création nouveau client';
+    }
+    if (m.sourceType === 'TRANSIT') {
+      return 'Transaction effectuée';
+    }
+    return 'Renouvellement Abo';
+  }
+
+  private enrichirMouvement(m: MouvementFinanceMensuel): MouvementFinanceMensuel {
+    return {
+      ...m,
+      beneficiaireNom: this.determinerBeneficiaire(m),
+      origineLibelle: this.determinerOrigineLibelle(m),
+    };
+  }
+
   private normaliserLignePrestataire(p: ResumePrestataireMensuel): ResumePrestataireMensuel {
     const partDue = Number(p.partPrestataireFcfa ?? 0);
     const dejaVerse = Number(p.montantVerseFcfa ?? 0);
-    const reste = partDue - dejaVerse;
     return {
       ...p,
       prestataireId: Number(p.prestataireId),
+      prestataireNom: p.prestataireNom ?? '',
       tauxCommission: Number(p.tauxCommission ?? 0),
       nbRenouvellements: Number(p.nbRenouvellements ?? 0),
       montantBrutFcfa: Number(p.montantBrutFcfa ?? 0),
       partPrestataireFcfa: partDue,
       montantVerseFcfa: dejaVerse,
-      resteAPayerFcfa: reste,
+      resteAPayerFcfa: partDue,
       partPromoteurFcfa: Number(p.partPromoteurFcfa ?? 0),
     };
   }
@@ -222,37 +312,148 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     return this.apercuPartenaires;
   }
 
-  private reconstruireApercuPartenaires(): void {
-    const resumeMap = new Map<number, ResumePrestataireMensuel>();
-    for (const p of this.resume?.parPrestataire ?? []) {
-      const normalise = this.normaliserLignePrestataire(p);
-      resumeMap.set(normalise.prestataireId, normalise);
-    }
-
+  getOptionsBeneficiairesJournal(): string[] {
+    const beneficiaires = new Set<string>(['Promoteur']);
     for (const pr of this.prestataires) {
-      if (pr.id && !resumeMap.has(pr.id)) {
-        resumeMap.set(pr.id, {
-          prestataireId: pr.id,
-          prestataireNom: pr.nom,
-          tauxCommission: Number(pr.pourcentageCommission ?? 0),
-          nbRenouvellements: 0,
-          montantBrutFcfa: 0,
-          partPrestataireFcfa: 0,
-          montantVerseFcfa: 0,
-          resteAPayerFcfa: 0,
-          partPromoteurFcfa: 0,
-        });
+      if (pr.nom && pr.nom.trim()) {
+        beneficiaires.add(pr.nom.trim());
       }
     }
+    for (const m of this.tousMouvementsMois) {
+      const b = (m.beneficiaireNom ?? this.determinerBeneficiaire(m)).trim();
+      if (b) {
+        beneficiaires.add(b);
+      }
+    }
+    return Array.from(beneficiaires).sort((a, b) => {
+      if (a === 'Promoteur') return -1;
+      if (b === 'Promoteur') return 1;
+      return a.localeCompare(b, 'fr');
+    });
+  }
 
-    this.apercuPartenaires = Array.from(resumeMap.values());
+  appliquerFiltreJournal(): void {
+    this.chargerMouvements(0);
+  }
+
+  private getMouvementsFiltresJournal(): MouvementFinanceMensuel[] {
+    if (!this.filtreBeneficiaireJournal || this.filtreBeneficiaireJournal === 'TOUS') {
+      return this.tousMouvementsMois;
+    }
+    const cible = this.filtreBeneficiaireJournal.trim().toLowerCase();
+    return this.tousMouvementsMois.filter((m) => {
+      const beneficiaire = (m.beneficiaireNom ?? this.determinerBeneficiaire(m)).trim().toLowerCase();
+      return beneficiaire === cible;
+    });
+  }
+
+  private reconstruireVueMensuelle(): void {
+    const resumeMap = new Map<number, ResumePrestataireMensuel>();
+    const tauxParId = new Map<number, number>();
+
+    for (const pr of this.prestataires) {
+      const prId = Number(pr.id ?? 0);
+      if (prId <= 0) {
+        continue;
+      }
+      const taux = Number(pr.pourcentageCommission ?? 0);
+      tauxParId.set(prId, taux);
+      resumeMap.set(prId, {
+        prestataireId: prId,
+        prestataireNom: pr.nom,
+        tauxCommission: taux,
+        nbRenouvellements: 0,
+        montantBrutFcfa: 0,
+        partPrestataireFcfa: 0,
+        montantVerseFcfa: 0,
+        resteAPayerFcfa: 0,
+        partPromoteurFcfa: 0,
+      });
+    }
+
+    for (const p of this.resume?.parPrestataire ?? []) {
+      const normalise = this.normaliserLignePrestataire(p);
+      if (normalise.prestataireId <= 0) {
+        continue;
+      }
+      const tauxPersist = tauxParId.has(normalise.prestataireId)
+        ? tauxParId.get(normalise.prestataireId)!
+        : normalise.tauxCommission;
+
+      resumeMap.set(normalise.prestataireId, {
+        ...normalise,
+        tauxCommission: tauxPersist,
+        resteAPayerFcfa: normalise.partPrestataireFcfa,
+      });
+    }
+
+    const transitsMois = this.historiqueTransits.filter(
+      (h) => !h.moisComptable || h.moisComptable === this.moisSelectionne
+    );
+
+    this.apercuPartenaires = Array.from(resumeMap.values()).map((l) =>
+      this.normaliserLignePrestataire(l)
+    );
+    this.partPromoteurAfficheFcfa = Number(this.resume?.partPromoteurTotalFcfa ?? 0);
+    this.montantBrutAfficheFcfa = Number(this.resume?.montantBrutTotalFcfa ?? 0);
+
+    const lignesTransit: MouvementFinanceMensuel[] = transitsMois.map((tr, idx) => {
+      const montantAbs = Math.abs(Number(tr.montant ?? 0));
+      const estVersement = tr.typeMouvement === 'VERSEMENT';
+      const detailAction = estVersement ? 'Versement' : 'Avance';
+      const origineDetail = tr.motif
+        ? `Transaction effectuée (${detailAction} — ${tr.motif})`
+        : `Transaction effectuée (${detailAction})`;
+
+      return this.enrichirMouvement({
+        id: tr.id ? `transit-${tr.id}` : `transit-${tr.dateOperation}-${idx}`,
+        moisComptable: tr.moisComptable || this.moisSelectionne,
+        clientNom: tr.motif
+          ? `${this.getLibelleTypeTransit(tr.typeMouvement)} : ${tr.motif}`
+          : this.getLibelleTypeTransit(tr.typeMouvement),
+        profilOffre: detailAction,
+        sourceType: 'TRANSIT',
+        typeMouvement: tr.typeMouvement,
+        origineLibelle: origineDetail,
+        beneficiaireNom: tr.prestataireNom || 'Promoteur',
+        prestataireId: tr.prestataireId,
+        prestataireNom: tr.prestataireNom,
+        tauxCommission: 0,
+        montantBrutFcfa: montantAbs,
+        partPrestataireFcfa: estVersement ? -montantAbs : montantAbs,
+        partPromoteurFcfa: estVersement ? montantAbs : -montantAbs,
+        dateOperation: tr.dateOperation,
+      });
+    });
+
+    const idsTransit = new Set(lignesTransit.map((l) => String(l.id)));
+    const brutsEnrichis = this.mouvementsBrutsMois
+      .filter((m) => !idsTransit.has(String(m.id)))
+      .map((m) => this.enrichirMouvement(m));
+
+    this.tousMouvementsMois = [...brutsEnrichis, ...lignesTransit].sort((a, b) => {
+      const ta = new Date(a.dateOperation || 0).getTime();
+      const tb = new Date(b.dateOperation || 0).getTime();
+      return tb - ta;
+    });
+
+    this.totalOperationsAffiche = Math.max(
+      Number(this.resume?.nbRenouvellements ?? 0),
+      this.tousMouvementsMois.length
+    );
+
+    this.chargerMouvements(this.pageMouvements);
   }
 
   trackByPrestataireId(_: number, prestataire: ResumePrestataireMensuel): number {
     return prestataire.prestataireId;
   }
 
-  trackByMouvementId(_: number, mouvement: MouvementFinanceMensuel): number {
+  trackByPrestataireEntityId(_: number, prestataire: Prestataire): number | undefined {
+    return prestataire.id;
+  }
+
+  trackByMouvementId(_: number, mouvement: MouvementFinanceMensuel): number | string {
     return mouvement.id;
   }
 
@@ -285,6 +486,8 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       resume: this.requeteResumeMensuel(),
       tarifs: this.requeteTarifs(),
       prestataires: this.requetePrestataires(),
+      transits: this.requeteHistoriqueTransits(),
+      pageMvt: this.requetePageMouvements(0),
     })
       .pipe(
         finalize(() => {
@@ -292,10 +495,44 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         })
       )
       .subscribe(() => {
-        if (this.vueActive === 'etat-mensuel') {
-          this.chargerMouvements(0);
-        }
+        this.reconstruireVueMensuelle();
       });
+  }
+
+  private requetePageMouvements(page: number) {
+    return this.http
+      .get<{ content?: MouvementFinanceMensuel[] } | MouvementFinanceMensuel[]>(
+        `${this.baseUrl}/mouvements`,
+        {
+          params: {
+            mois: this.moisSelectionne,
+            page: String(page),
+            size: String(this.taillePageMouvements),
+          },
+        }
+      )
+      .pipe(
+        timeout(6000),
+        tap((res) => {
+          const items = Array.isArray(res)
+            ? res
+            : Array.isArray(res?.content)
+            ? res.content
+            : [];
+          if (items.length > 0) {
+            const existants = new Map<string, MouvementFinanceMensuel>();
+            for (const m of this.mouvementsBrutsMois) {
+              existants.set(String(m.id), m);
+            }
+            for (const m of items) {
+              existants.set(String(m.id), m);
+            }
+            this.mouvementsBrutsMois = Array.from(existants.values());
+            this.reconstruireVueMensuelle();
+          }
+        }),
+        catchError(() => of(null))
+      );
   }
 
   private requeteResumeMensuel() {
@@ -306,7 +543,6 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       .pipe(
         timeout(6000),
         tap((data) => {
-          console.log('[Finance] /mensuel reçu:', data);
           if (!data) {
             return;
           }
@@ -327,9 +563,13 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
                 : totalDue,
             parPrestataire: lignesNormalisees,
           };
-          this.tousMouvementsMois = Array.isArray(data.mouvements) ? data.mouvements : [];
-          this.historiqueTransits = Array.isArray(data.transits) ? data.transits : [];
-          this.reconstruireApercuPartenaires();
+          if (Array.isArray(data.mouvements)) {
+            this.mouvementsBrutsMois = [...data.mouvements];
+          }
+          if (Array.isArray(data.transits)) {
+            this.historiqueTransits = [...data.transits];
+          }
+          this.reconstruireVueMensuelle();
         }),
         catchError((err) => {
           console.error('[Finance] Erreur GET /finance/mensuel:', err);
@@ -343,9 +583,13 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     return this.http.get<Prestataire[]>(`${this.baseUrl}/prestataires`).pipe(
       timeout(6000),
       tap((data) => {
-        console.log('[Finance] /prestataires reçu:', data);
-        this.prestataires = Array.isArray(data) ? data : [];
-        this.reconstruireApercuPartenaires();
+        this.prestataires = Array.isArray(data)
+          ? data.map((pr) => ({
+              ...pr,
+              pourcentageCommission: Number(pr.pourcentageCommission ?? 0),
+            }))
+          : [];
+        this.reconstruireVueMensuelle();
       }),
       catchError((err) => {
         console.error('[Finance] Erreur GET /finance/prestataires:', err);
@@ -358,7 +602,6 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     return this.http.get<PackageTarif[]>(`${this.baseUrl}/tarifs`).pipe(
       timeout(6000),
       tap((tarifsExistants) => {
-        console.log('[Finance] /tarifs reçu:', tarifsExistants);
         const existantsMap = new Map<string, PackageTarif>();
         for (const t of tarifsExistants ?? []) {
           if (t?.profilOffre) {
@@ -386,8 +629,10 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       .pipe(
         timeout(6000),
         tap((liste) => {
-          console.log('[Finance] /transits reçu:', liste);
-          this.historiqueTransits = Array.isArray(liste) ? liste : [];
+          if (Array.isArray(liste)) {
+            this.historiqueTransits = [...liste];
+            this.reconstruireVueMensuelle();
+          }
         }),
         catchError((err) => {
           console.error('[Finance] Erreur GET /finance/transits:', err);
@@ -406,14 +651,15 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
 
   chargerMouvements(page: number): void {
     this.chargementMouvements = true;
+    const listeFiltree = this.getMouvementsFiltresJournal();
     const pageCible = Math.max(0, page);
-    const totalElements = this.tousMouvementsMois.length;
+    const totalElements = listeFiltree.length;
     const totalPages = Math.max(1, Math.ceil(totalElements / this.taillePageMouvements));
     const pageValide = Math.min(pageCible, totalPages - 1);
     const debut = pageValide * this.taillePageMouvements;
     const fin = debut + this.taillePageMouvements;
 
-    this.mouvements = this.tousMouvementsMois.slice(debut, fin);
+    this.mouvements = listeFiltree.slice(debut, fin);
     this.pageMouvements = pageValide;
     this.totalMouvements = totalElements;
     this.totalPagesMouvements = totalElements === 0 ? 0 : totalPages;
@@ -497,7 +743,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         if (!res) {
           return;
         }
-        this.notifier(`Tarif ${tarif.profilOffre} mis à jour (${tarif.montantFcfa} FCFA).`, false);
+        this.notifier(`Tarif ${tarif.profilOffre} mis à jour (${this.fmt(tarif.montantFcfa)} FCFA).`, false);
         this.requeteTarifs().subscribe();
       });
   }
@@ -530,24 +776,53 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       });
   }
 
+  mettreAJourPourcentageLigne(prestataireId: number, nouveauPourcentage: number | string): void {
+    const pr = this.prestataires.find((item) => Number(item.id) === Number(prestataireId));
+    if (!pr) {
+      return;
+    }
+    const pct = Number(String(nouveauPourcentage ?? '').replace(',', '.').trim());
+    if (Number.isNaN(pct) || pct < 0 || pct > 100) {
+      this.notifier('Le pourcentage doit être compris entre 0 et 100 %.', true);
+      return;
+    }
+    pr.pourcentageCommission = pct;
+    this.mettreAJourPrestataire(pr);
+  }
+
   mettreAJourPrestataire(pr: Prestataire): void {
     if (!pr.id) {
       return;
     }
+    const pct = Number(pr.pourcentageCommission);
+    if (Number.isNaN(pct) || pct < 0 || pct > 100) {
+      this.notifier('Le pourcentage doit être compris entre 0 et 100 %.', true);
+      return;
+    }
+    this.savingPourcentageId = pr.id;
     this.http
-      .put<Prestataire>(`${this.baseUrl}/prestataires/${pr.id}`, pr)
+      .put<Prestataire>(`${this.baseUrl}/prestataires/${pr.id}`, {
+        ...pr,
+        pourcentageCommission: pct,
+      })
       .pipe(
         timeout(6000),
         catchError(() => {
           this.notifier('Erreur lors de la mise à jour du pourcentage.', true);
           return of(null);
+        }),
+        finalize(() => {
+          this.savingPourcentageId = null;
         })
       )
       .subscribe((res) => {
         if (!res) {
           return;
         }
-        this.notifier(`Commission de ${pr.nom} mise à jour (${pr.pourcentageCommission}%).`, false);
+        this.notifier(
+          `Commission de ${pr.nom} enregistrée en base (${pct} %).`,
+          false
+        );
         this.chargerTout();
       });
   }
@@ -556,7 +831,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     let draft = this.ajustementsDrafts.get(prestataireId);
     if (!draft) {
       draft = {
-        typeMouvement: 'VERSEMENT_ANTICIPE',
+        typeMouvement: 'VERSEMENT',
         montant: null,
         motif: '',
       };
@@ -565,135 +840,85 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     return draft;
   }
 
-  getResteAPayer(p: ResumePrestataireMensuel): number {
-    const partDue = Number(p.partPrestataireFcfa ?? 0);
-    const dejaVerse = Number(p.montantVerseFcfa ?? 0);
-    return partDue - dejaVerse;
-  }
-
-  private appliquerTransitSurLigne(
-    p: ResumePrestataireMensuel,
-    typeMouvement: TypeTransitPartenaire,
-    valeurSaisie: number
-  ): {
-    ligneMiseAJour: ResumePrestataireMensuel;
-    montantAvant: number;
-    montantApres: number;
-    montantTrace: number;
-  } {
-    const montantAvant = Number(p.partPrestataireFcfa ?? 0);
-    let partDueApres = montantAvant;
-    let verseApres = Number(p.montantVerseFcfa ?? 0);
-    let montantTrace = valeurSaisie;
-
-    if (typeMouvement === 'VERSEMENT_ANTICIPE') {
-      verseApres = verseApres + valeurSaisie;
-      montantTrace = valeurSaisie;
-    } else if (typeMouvement === 'AJUSTEMENT_HAUSSE') {
-      partDueApres = montantAvant + valeurSaisie;
-      montantTrace = valeurSaisie;
-    } else if (typeMouvement === 'AJUSTEMENT_BAISSE') {
-      partDueApres = montantAvant - valeurSaisie;
-      montantTrace = -valeurSaisie;
-    }
-
-    const resteApres = partDueApres - verseApres;
-
-    const ligneMiseAJour: ResumePrestataireMensuel = {
-      ...p,
-      partPrestataireFcfa: partDueApres,
-      montantVerseFcfa: verseApres,
-      resteAPayerFcfa: resteApres,
-    };
-
-    return {
-      ligneMiseAJour,
-      montantAvant,
-      montantApres: partDueApres,
-      montantTrace,
-    };
-  }
-
   enregistrerTransitPartenaire(p: ResumePrestataireMensuel): void {
     const draft = this.getAjustementDraft(p.prestataireId);
-    const valeurSaisie = Number(draft.montant ?? 0);
+    const rawMontant =
+      typeof draft.montant === 'string' ? draft.montant.replace(',', '.').trim() : draft.montant;
+    const valeurSaisie = rawMontant === '' || rawMontant === null ? NaN : Number(rawMontant);
 
     if (!valeurSaisie || Number.isNaN(valeurSaisie) || valeurSaisie <= 0) {
       this.notifier('Veuillez saisir un montant strictement positif.', true);
       return;
     }
 
+    // Aucune limite haute sur les entrées d'argent venant du prestataire (VERSEMENT).
+    // Seule l'avance du promoteur est limitée au maximum à ce qu'il doit au prestataire.
+    if (draft.typeMouvement === 'AVANCE') {
+      const maxAvance = this.getMontantMaxAvancePromoteur(p);
+      if (valeurSaisie > maxAvance) {
+        this.notifier(
+          `Avance refusée : ${this.fmt(valeurSaisie)} FCFA dépasse le montant dû à ${p.prestataireNom} (${this.fmt(maxAvance)} FCFA).`,
+          true
+        );
+        return;
+      }
+    }
+
     const motifClean = draft.motif.trim();
     if (!motifClean) {
-      this.notifier('Veuillez renseigner un motif ou une référence de transit pour la traçabilité.', true);
+      this.notifier(
+        'Veuillez renseigner un motif ou une référence de transaction pour la traçabilité.',
+        true
+      );
       return;
     }
-
-    const { ligneMiseAJour, montantAvant, montantApres, montantTrace } =
-      this.appliquerTransitSurLigne(p, draft.typeMouvement, valeurSaisie);
-
-    if (!this.resume) {
-      this.resume = {
-        moisComptable: this.moisSelectionne,
-        devise: 'FCFA',
-        nbRenouvellements: 0,
-        montantBrutTotalFcfa: 0,
-        partPromoteurTotalFcfa: 0,
-        partPrestatairesTotalFcfa: 0,
-        parPrestataire: [],
-        mouvements: [],
-      };
-    }
-
-    const idx = this.resume.parPrestataire.findIndex(
-      (item) => Number(item.prestataireId) === Number(p.prestataireId)
-    );
-    if (idx >= 0) {
-      this.resume.parPrestataire[idx] = ligneMiseAJour;
-    } else {
-      this.resume.parPrestataire.push(ligneMiseAJour);
-    }
-
-    this.resume.partPrestatairesTotalFcfa = this.resume.parPrestataire.reduce(
-      (acc, item) => acc + Number(item.partPrestataireFcfa ?? 0),
-      0
-    );
-    this.reconstruireApercuPartenaires();
 
     const payload: TransitPartenaireHistorique = {
       moisComptable: this.moisSelectionne,
       prestataireId: p.prestataireId,
       prestataireNom: p.prestataireNom,
       typeMouvement: draft.typeMouvement,
-      montant: montantTrace,
-      montantAvant,
-      montantApres,
+      montant: valeurSaisie,
       motif: motifClean,
       auteur: 'Staff / Admin',
       dateOperation: new Date().toISOString(),
     };
 
     this.savingTransitPrestataireId = p.prestataireId;
-    const resteFormate = `${this.getResteAPayer(ligneMiseAJour)} FCFA`;
 
     this.http
       .post<TransitPartenaireHistorique>(`${this.baseUrl}/transits`, payload)
       .pipe(
         timeout(6000),
-        catchError(() => of(null))
+        catchError((err) => {
+          const msgServeur = err?.error?.message || err?.error?.error;
+          this.notifier(
+            msgServeur || "Échec d'enregistrement côté serveur (vérifiez POST /api/finance/transits).",
+            true
+          );
+          return of(null);
+        }),
+        finalize(() => {
+          this.savingTransitPrestataireId = null;
+        })
       )
       .subscribe((saved) => {
-        this.savingTransitPrestataireId = null;
-        this.historiqueTransits = [saved ?? payload, ...this.historiqueTransits];
+        if (!saved) {
+          return;
+        }
+
         this.ajustementsDrafts.set(p.prestataireId, {
-          typeMouvement: 'VERSEMENT_ANTICIPE',
+          typeMouvement: 'VERSEMENT',
           montant: null,
           motif: '',
         });
+
         this.notifier(
-          `Mouvement enregistré pour ${p.prestataireNom} (${this.getLibelleTypeTransit(draft.typeMouvement)}). Reste à payer : ${resteFormate}.`,
+          `${this.getLibelleTypeTransit(draft.typeMouvement)} de ${this.fmt(valeurSaisie)} FCFA enregistré pour ${p.prestataireNom}.`,
           false
         );
+
+        this.chargerTout();
       });
   }
 
@@ -722,14 +947,13 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     return fromList?.nom ?? `Prestataire #${prestataireId}`;
   }
 
-  getLibelleTypeTransit(type: TypeTransitPartenaire): string {
+  getLibelleTypeTransit(type: TypeTransitPartenaire | string): string {
     switch (type) {
+      case 'VERSEMENT':
       case 'VERSEMENT_ANTICIPE':
-        return 'Avance / Versement';
-      case 'AJUSTEMENT_HAUSSE':
-        return 'Ajustement (+)';
-      case 'AJUSTEMENT_BAISSE':
-        return 'Correction / Retrait (-)';
+        return 'Versement (Prestataire → Promoteur)';
+      case 'AVANCE':
+        return 'Avance (Promoteur → Prestataire)';
       default:
         return type;
     }

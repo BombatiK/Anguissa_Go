@@ -36,6 +36,15 @@ type ClientsApiResponse =
   | Client[]
   | { content?: Client[]; data?: Client[]; clients?: Client[] };
 
+interface MikrotikSyncSummary {
+  created?: number;
+  updated?: number;
+  unchanged?: number;
+  deleted?: number;
+  removed?: number;
+  totalMikrotikUsers?: number;
+}
+
 @Component({
   selector: 'app-client-dashboard',
   standalone: true,
@@ -65,6 +74,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   updatingMikrotik = false;
   renewingAboId: number | null = null;
   disablingClientId: number | null = null;
+  deletingClientId: number | null = null;
 
   searchQuery = '';
   filtreStatut: 'TOUS' | 'ACTIFS' | 'EXPIRES' | 'DESACTIVES' = 'TOUS';
@@ -78,6 +88,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
   showNewClientModal = false;
   nouveauClientProfilOffre = '';
+  materielPrisChezPromoteur = false;
+  montantAVerserPromoteur: number | string | null = null;
+  motifMaterielPromoteur = '';
   newClientForm: CreateClientPayload = {
     nom: '',
     prenom: '',
@@ -139,6 +152,18 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       clearTimeout(this.toastTimeout);
     }
     this.detruireCartePicker();
+  }
+
+  private notifierFinanceRefresh(): void {
+    window.dispatchEvent(new CustomEvent('finance:refresh'));
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onWindowKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'F5') {
+      event.preventDefault();
+      this.mettreAJourDepuisMikrotik();
+    }
   }
 
   @HostListener('document:keydown.escape')
@@ -223,6 +248,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     if (cible === 'new') {
       if (this.newClientForm.sourceType !== 'PRESTATAIRE') {
         this.newClientForm.prestataireId = null;
+        this.materielPrisChezPromoteur = false;
+        this.montantAVerserPromoteur = null;
+        this.motifMaterielPromoteur = '';
       } else if (!this.newClientForm.prestataireId && this.prestatairesDisponibles.length > 0) {
         this.newClientForm.prestataireId = this.prestatairesDisponibles[0].id;
       }
@@ -293,13 +321,14 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.errorMessage = '';
 
     this.clientService.importFromMikrotik(true).subscribe({
-      next: (summary) => {
+      next: (summary: MikrotikSyncSummary) => {
         this.importingMikrotik = false;
         this.afficherToast(
-          `Import MikroTik terminé : ${summary.created} créé(s), ${summary.updated} mis à jour, ${summary.unchanged} inchangé(s) (total : ${summary.totalMikrotikUsers}).`,
+          `Import MikroTik terminé : ${summary.created ?? 0} créé(s), ${summary.updated ?? 0} mis à jour, ${summary.unchanged ?? 0} inchangé(s) (total : ${summary.totalMikrotikUsers ?? 0}).`,
           'success'
         );
         this.chargerClients(true, true);
+        this.notifierFinanceRefresh();
       },
       error: (err) => {
         this.importingMikrotik = false;
@@ -318,17 +347,60 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.errorMessage = '';
 
     this.clientService.syncFromMikrotik().subscribe({
-      next: (summary) => {
+      next: (summary: MikrotikSyncSummary) => {
         this.updatingMikrotik = false;
+        const deletedCount = Number(summary?.deleted ?? summary?.removed ?? 0);
         this.afficherToast(
-          `Mise à jour MikroTik terminée : ${summary.created} créé(s), ${summary.updated} mis à jour, ${summary.unchanged} inchangé(s) (total : ${summary.totalMikrotikUsers}).`,
+          `Mise à jour MikroTik terminée : ${summary?.created ?? 0} créé(s), ${summary?.updated ?? 0} mis à jour, ${deletedCount} supprimé(s) absent(s) du MikroTik (total : ${summary?.totalMikrotikUsers ?? 0}).`,
           'success'
         );
-        this.chargerClients(true, true);
+        this.chargerClients(false, false);
+        this.notifierFinanceRefresh();
       },
       error: (err) => {
         this.updatingMikrotik = false;
         const msg = err?.error?.message || 'Échec de la mise à jour depuis MikroTik.';
+        this.afficherToast(msg, 'error');
+      },
+    });
+  }
+
+  supprimerClientComplet(client: Client): void {
+    if (!client?.id || this.deletingClientId === client.id) {
+      return;
+    }
+
+    const nomComplet = `${client.nom ?? ''} ${client.prenom ?? ''}`.trim() || 'ce client';
+    const confirmation = confirm(
+      `Voulez-vous vraiment supprimer définitivement "${nomComplet}" ?\n` +
+        `Il sera supprimé de la base de données ET du MikroTik.`
+    );
+    if (!confirmation) {
+      return;
+    }
+
+    this.deletingClientId = client.id;
+    const clientId = client.id;
+
+    this.http.delete(`${environment.apiUrl}/clients/${clientId}`).subscribe({
+      next: () => {
+        this.deletingClientId = null;
+        if (this.expandedClientId === clientId) {
+          this.expandedClientId = null;
+        }
+        this.clients = this.clients.filter((c) => c.id !== clientId);
+        this.appliquerFiltres();
+        this.notifierFinanceRefresh();
+        this.afficherToast(
+          `Client "${nomComplet}" supprimé en base et sur le MikroTik.`,
+          'success'
+        );
+        this.chargerClients(false, false);
+      },
+      error: (err) => {
+        this.deletingClientId = null;
+        const msg =
+          err?.error?.message || 'Erreur lors de la suppression du client en base / MikroTik.';
         this.afficherToast(msg, 'error');
       },
     });
@@ -401,6 +473,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
             : c
         );
         this.appliquerFiltres();
+        this.notifierFinanceRefresh();
         this.afficherToast(
           nouvelEtatActif
             ? `Client "${nomComplet}" réactivé avec succès.`
@@ -418,6 +491,11 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.afficherToast(msg, 'error');
       },
     });
+  }
+
+  changerFiltreStatut(nouveauFiltre: 'TOUS' | 'ACTIFS' | 'EXPIRES' | 'DESACTIVES'): void {
+    this.filtreStatut = nouveauFiltre;
+    this.appliquerFiltres();
   }
 
   appliquerFiltres(): void {
@@ -658,17 +736,74 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     this.renewingAboId = abo.id;
     this.clientService.renouvelerAbonnement30Jours(abo.id, { jours: 30 }).subscribe({
-      next: () => {
+      next: (res: unknown) => {
         this.renewingAboId = null;
-        this.afficherToast(`Abonnement renouvelé (+30 jours) pour ${client.nom} ${client.prenom}.`, 'success');
+        this.afficherToast(
+          `Abonnement renouvelé (+30 jours) pour ${client.nom} ${client.prenom}.`,
+          'success'
+        );
+
+        const payload = res as { abonnement?: Abonnement } | null;
+        const aboMisAJour = payload?.abonnement;
+
+        const appliquerAbonnementLocal = (listeAbos: Abonnement[]): Abonnement[] => {
+          if (!aboMisAJour?.id) {
+            return listeAbos;
+          }
+          const existe = listeAbos.some((a) => a.id === aboMisAJour.id);
+          return existe
+            ? listeAbos.map((a) => (a.id === aboMisAJour.id ? { ...a, ...aboMisAJour } : a))
+            : [aboMisAJour, ...listeAbos];
+        };
+
+        const abosTemporaires = appliquerAbonnementLocal(client.abonnements ?? []);
+        client.abonnements = abosTemporaires;
+        const clientMeta = client as ClientWithMeta;
+        clientMeta.disabled = false;
+        clientMeta.actif = true;
+        clientMeta['active'] = true;
+        clientMeta['enabled'] = true;
+        clientMeta['desactive'] = false;
+        clientMeta['statut'] = 'ACTIF';
+
+        this.clients = this.clients.map((c) =>
+          c.id === client.id
+            ? ({
+                ...c,
+                disabled: false,
+                actif: true,
+                active: true,
+                enabled: true,
+                desactive: false,
+                statut: 'ACTIF',
+                abonnements: [...abosTemporaires],
+              } as Client)
+            : c
+        );
+        this.appliquerFiltres();
+        this.notifierFinanceRefresh();
+
         if (client.id) {
           this.clientService.getAbonnementsByClient(client.id).subscribe({
             next: (abos) => {
-              client.abonnements = [...(abos ?? [])];
+              const propresAbos = [...(abos ?? [])];
+              client.abonnements = propresAbos;
               this.clients = this.clients.map((c) =>
-                c.id === client.id ? { ...c, abonnements: [...(abos ?? [])] } : c
+                c.id === client.id
+                  ? ({
+                      ...c,
+                      disabled: false,
+                      actif: true,
+                      active: true,
+                      enabled: true,
+                      desactive: false,
+                      statut: 'ACTIF',
+                      abonnements: propresAbos,
+                    } as Client)
+                  : c
               );
               this.appliquerFiltres();
+              this.notifierFinanceRefresh();
             },
           });
         } else {
@@ -677,7 +812,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.renewingAboId = null;
-        this.afficherToast(err?.error?.message || "Erreur lors du renouvellement de l'abonnement.", 'error');
+        this.afficherToast(
+          err?.error?.message || "Erreur lors du renouvellement de l'abonnement.",
+          'error'
+        );
       },
     });
   }
@@ -687,6 +825,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.chargerPrestatairesActifs();
     this.fermerSelecteurCarte();
     this.nouveauClientProfilOffre = this.offresDisponibles[0] ?? '';
+    this.materielPrisChezPromoteur = false;
+    this.montantAVerserPromoteur = null;
+    this.motifMaterielPromoteur = '';
     this.newClientForm = {
       nom: '',
       prenom: '',
@@ -710,6 +851,21 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const rawMontant =
+      typeof this.montantAVerserPromoteur === 'string'
+        ? this.montantAVerserPromoteur.replace(',', '.').trim()
+        : this.montantAVerserPromoteur;
+    const montantMateriel = rawMontant === '' || rawMontant === null ? 0 : Number(rawMontant);
+
+    if (
+      this.newClientForm.sourceType === 'PRESTATAIRE' &&
+      this.materielPrisChezPromoteur &&
+      (!montantMateriel || Number.isNaN(montantMateriel) || montantMateriel <= 0)
+    ) {
+      this.afficherToast('Veuillez saisir un montant à verser au promoteur strictement positif.', 'error');
+      return;
+    }
+
     const payload: CreateClientPayload = {
       ...this.newClientForm,
       nom: this.newClientForm.nom.trim(),
@@ -729,6 +885,38 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.showNewClientModal = false;
         this.afficherToast('Client créé avec succès.', 'success');
         this.chargerClients(true);
+
+        if (
+          payload.sourceType === 'PRESTATAIRE' &&
+          payload.prestataireId &&
+          this.materielPrisChezPromoteur &&
+          montantMateriel > 0
+        ) {
+          const moisCourant = new Date().toISOString().slice(0, 7);
+          const prSelectionne = this.prestatairesDisponibles.find((p) => p.id === payload.prestataireId);
+          const nomClient = `${payload.prenom} ${payload.nom}`.trim();
+          const motifFinal =
+            this.motifMaterielPromoteur.trim() ||
+            `Rappel recouvrement matériel (${payload.profilOffre || 'Offre'}) - Client ${nomClient}`;
+
+          this.http
+            .post(`${environment.apiUrl}/finance/transits`, {
+              moisComptable: moisCourant,
+              prestataireId: payload.prestataireId,
+              prestataireNom: prSelectionne?.nom ?? `Prestataire #${payload.prestataireId}`,
+              typeMouvement: 'AJUSTEMENT_BAISSE',
+              montant: -Math.abs(montantMateriel),
+              motif: motifFinal,
+              auteur: 'Staff / Admin',
+              dateOperation: new Date().toISOString(),
+            })
+            .subscribe({
+              next: () => this.notifierFinanceRefresh(),
+              error: () => this.notifierFinanceRefresh(),
+            });
+        } else {
+          this.notifierFinanceRefresh();
+        }
       },
       error: (err) => {
         this.afficherToast(err?.error?.message || 'Erreur lors de la création du client.', 'error');
@@ -827,7 +1015,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
+      attribution: '© OpenStreetMap',
     }).addTo(this.pickerMap);
 
     this.pickerMarker = L.circleMarker([lat, lng], {
@@ -958,6 +1146,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
             this.savingUpdate = false;
             this.showUpdateModal = false;
             this.afficherToast('Client et abonnement mis à jour avec succès.', 'success');
+            this.notifierFinanceRefresh();
             this.clientService.getAbonnementsByClient(clientId).subscribe({
               next: (abos) => {
                 clientRef.abonnements = [...(abos ?? [])];
@@ -979,6 +1168,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
                 : err?.error?.message || "Client mis à jour, mais erreur lors de l'enregistrement de l'abonnement.";
             this.afficherToast(detail, 'error');
             this.chargerClients(true);
+            this.notifierFinanceRefresh();
           },
         });
       },
@@ -999,6 +1189,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         client.abonnements = (client.abonnements ?? []).filter((a) => a.id !== abonnementId);
         this.afficherToast('Abonnement supprimé.', 'success');
         this.appliquerFiltres();
+        this.notifierFinanceRefresh();
       },
       error: () => {
         this.afficherToast("Erreur lors de la suppression de l'abonnement.", 'error');

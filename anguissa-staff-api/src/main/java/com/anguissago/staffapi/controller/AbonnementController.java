@@ -253,7 +253,7 @@ public class AbonnementController {
                         );
                         if (!mtResult.success()) {
                             Map<String, Object> errorBody = new LinkedHashMap<>();
-                            errorBody.put("message", "Échec du renouvellement côté MikroTik.");
+                            errorBody.put("message", "Echec du renouvellement cote MikroTik.");
                             errorBody.put("mikrotikStatus", mtResult.statusCode());
                             errorBody.put("mikrotikResponse", mtResult.responseBody());
                             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(errorBody);
@@ -276,11 +276,29 @@ public class AbonnementController {
                     MouvementFinanceMensuelEntity mouvementFinance =
                             financeComptabiliteService.enregistrerRenouvellement(client, savedAbonnement);
 
+                    boolean wahaSent = false;
+                    try {
+                        String nomComplet = ((client.getPrenom() != null ? client.getPrenom().trim() : "")
+                                + " " + (client.getNom() != null ? client.getNom().trim() : "")).trim();
+                        if (nomComplet.isBlank()) {
+                            nomComplet = clientLabel;
+                        }
+                        wahaSent = wahaNotificationService.sendRenewalConfirmation(
+                                client.getTelephone(),
+                                nomComplet,
+                                savedAbonnement.getProfilOffre(),
+                                savedAbonnement.getExpiration()
+                        );
+                    } catch (Exception e) {
+                        System.err.println("Erreur lors de l'envoi de la notification WAHA : " + e.getMessage());
+                    }
+
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("status", "RENEWED");
                     response.put("joursAjoutes", joursAjoutes);
                     response.put("abonnement", savedAbonnement);
                     response.put("mouvementFinance", mouvementFinance);
+                    response.put("wahaNotificationSent", wahaSent);
                     return ResponseEntity.ok(response);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());

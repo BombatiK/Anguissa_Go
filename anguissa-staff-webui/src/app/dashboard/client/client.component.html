@@ -199,19 +199,30 @@
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-full-width"
-                    [ngClass]="isClientSuspendu(client) ? 'btn-activate' : 'btn-suspend'"
-                    [disabled]="disablingClientId === client.id"
-                    (click)="basculerSuspensionClient(client)"
-                  >
-                    {{
-                      disablingClientId === client.id
-                        ? '...'
-                        : (isClientSuspendu(client) ? 'Activer' : 'Désactiver')
-                    }}
-                  </button>
+                  <div class="actions-top-row">
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      [ngClass]="isClientSuspendu(client) ? 'btn-activate' : 'btn-suspend'"
+                      [disabled]="disablingClientId === client.id || deletingClientId === client.id"
+                      (click)="basculerSuspensionClient(client)"
+                    >
+                      {{
+                        disablingClientId === client.id
+                          ? '...'
+                          : (isClientSuspendu(client) ? 'Activer' : 'Désactiver')
+                      }}
+                    </button>
+
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-danger"
+                      [disabled]="deletingClientId === client.id || disablingClientId === client.id"
+                      (click)="supprimerClientComplet(client)"
+                    >
+                      {{ deletingClientId === client.id ? '...' : 'Delete' }}
+                    </button>
+                  </div>
                 </div>
               </td>
             </tr>
@@ -318,7 +329,6 @@
     </table>
   </div>
 
-  <!-- Pop-up Carte Position GPS enregistrée -->
   <div class="modal-backdrop" *ngIf="showGpsModal && selectedGpsClient" (click)="fermerPopupGps()">
     <div class="modal-card gps-map-modal-card" (click)="$event.stopPropagation()">
       <div class="gps-map-header">
@@ -347,7 +357,6 @@
     </div>
   </div>
 
-  <!-- Grande Pop-up Sélecteur GPS sur Carte (Nouveau Client & Update) -->
   <div
     class="modal-backdrop"
     style="z-index: 1200;"
@@ -424,7 +433,6 @@
     </div>
   </div>
 
-  <!-- Pop-up Nouveau Client -->
   <div class="modal-backdrop" *ngIf="showNewClientModal">
     <div class="modal-card">
       <h2>Nouveau client</h2>
@@ -488,6 +496,38 @@
           </select>
         </label>
 
+        <ng-container *ngIf="newClientForm.sourceType === 'PRESTATAIRE'">
+          <label>
+            <input
+              type="checkbox"
+              [(ngModel)]="materielPrisChezPromoteur"
+              name="newMaterielPrisChezPromoteur"
+            />
+            Matériel pris chez le promoteur (à verser ensuite au promoteur)
+          </label>
+
+          <ng-container *ngIf="materielPrisChezPromoteur">
+            <label>Montant à verser au promoteur (FCFA) *
+              <input
+                type="text"
+                inputmode="numeric"
+                [(ngModel)]="montantAVerserPromoteur"
+                name="newMontantAVerserPromoteur"
+                placeholder="ex: 15000"
+                required
+              />
+            </label>
+            <label>Détail matériel / rappel recouvrement
+              <input
+                type="text"
+                [(ngModel)]="motifMaterielPromoteur"
+                name="newMotifMaterielPromoteur"
+                placeholder="ex: ONU + jarretière (installation terminée, versement en attente)"
+              />
+            </label>
+          </ng-container>
+        </ng-container>
+
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" (click)="showNewClientModal = false">Annuler</button>
           <button type="submit" class="btn btn-primary">Enregistrer</button>
@@ -496,7 +536,6 @@
     </div>
   </div>
 
-  <!-- Pop-up unique : Mise à jour Client & Abonnement -->
   <div class="modal-backdrop" *ngIf="showUpdateModal && updatingClient">
     <div class="modal-card">
       <h2>Mise à jour — {{ updatingClient.nom }} {{ updatingClient.prenom }}</h2>

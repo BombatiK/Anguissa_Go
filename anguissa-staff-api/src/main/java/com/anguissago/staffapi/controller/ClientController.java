@@ -6,10 +6,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -469,7 +472,64 @@ public class ClientController {
                 users = List.of();
             }
 
+            Set<String> activeMikrotikIds = new HashSet<>();
+            Set<String> activeMacAddresses = new HashSet<>();
+            Set<String> activeUsernames = new HashSet<>();
+
+            for (MikrotikHotspotUser mtUser : users) {
+                if (mtUser.id() != null && !mtUser.id().isBlank()) {
+                    activeMikrotikIds.add(truncate(mtUser.id().trim(), 32));
+                }
+                if (mtUser.macAddress() != null && !mtUser.macAddress().isBlank()) {
+                    activeMacAddresses.add(truncate(mtUser.macAddress().trim().toUpperCase(), 30));
+                }
+                if (mtUser.name() != null && !mtUser.name().isBlank()) {
+                    activeUsernames.add(mtUser.name().trim().toLowerCase(Locale.ROOT));
+                }
+            }
+
             List<ClientEntity> existingClients = clientRepository.findAllWithAbonnements();
+            int deletedCount = 0;
+
+            Iterator<ClientEntity> iterator = existingClients.iterator();
+            while (iterator.hasNext()) {
+                ClientEntity client = iterator.next();
+                String mkId = client.getMikrotikId() != null ? client.getMikrotikId().trim() : null;
+                String mac = client.getMacAdresse() != null ? client.getMacAdresse().trim().toUpperCase() : null;
+                String nom = client.getNom() != null ? client.getNom().trim().toLowerCase(Locale.ROOT) : null;
+
+                boolean hasAnyIdentifier = (mkId != null && !mkId.isBlank())
+                        || (mac != null && !mac.isBlank())
+                        || (nom != null && !nom.isBlank());
+
+                boolean presentOnMikrotik = false;
+                if (mkId != null && !mkId.isBlank() && activeMikrotikIds.contains(mkId)) {
+                    presentOnMikrotik = true;
+                }
+                if (!presentOnMikrotik && mac != null && !mac.isBlank() && activeMacAddresses.contains(mac)) {
+                    presentOnMikrotik = true;
+                }
+                if (!presentOnMikrotik && (mkId == null || mkId.isBlank()) && (mac == null || mac.isBlank())
+                        && nom != null && activeUsernames.contains(nom)) {
+                    presentOnMikrotik = true;
+                }
+
+                if (hasAnyIdentifier && !presentOnMikrotik) {
+                    if (client.getAbonnements() != null && !client.getAbonnements().isEmpty()) {
+                        abonnementRepository.deleteAll(client.getAbonnements());
+                        client.getAbonnements().clear();
+                    }
+                    clientRepository.delete(client);
+                    iterator.remove();
+                    deletedCount++;
+                }
+            }
+
+            if (deletedCount > 0) {
+                abonnementRepository.flush();
+                clientRepository.flush();
+            }
+
             Map<String, Object> resultCounts = upsertHotspotUsers(
                     users, existingClients, List.of(), 0, 0, 0);
 
@@ -479,6 +539,7 @@ public class ClientController {
             summary.put("created", resultCounts.get("created"));
             summary.put("updated", resultCounts.get("updated"));
             summary.put("unchanged", resultCounts.get("skipped"));
+            summary.put("deleted", deletedCount);
             return ResponseEntity.ok(summary);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
