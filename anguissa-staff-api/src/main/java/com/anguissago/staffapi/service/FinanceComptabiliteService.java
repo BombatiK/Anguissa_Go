@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -163,6 +165,10 @@ public class FinanceComptabiliteService {
         return getResumeMensuel(moisComptable);
     }
 
+    public Page<MouvementFinanceMensuelEntity> getMouvementsMensuels(String moisComptable, Pageable pageable) {
+        return mouvementRepository.findByMoisComptable(moisComptable, pageable);
+    }
+
     public Map<String, Object> getResumeMensuel(String moisComptable) {
         String cibleMois = (moisComptable != null && !moisComptable.isBlank())
                 ? moisComptable.trim()
@@ -230,7 +236,6 @@ public class FinanceComptabiliteService {
         result.put("partPromoteurTotalFcfa", totalPromoteur);
         result.put("partPrestatairesTotalFcfa", totalPrestataires);
         result.put("parPrestataire", parPrestataire.values());
-        result.put("mouvements", mouvements);
         result.put("transits", transits);
         return result;
     }

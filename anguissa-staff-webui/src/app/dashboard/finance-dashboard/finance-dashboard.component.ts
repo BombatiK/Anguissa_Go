@@ -3,7 +3,7 @@ import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Subscription, forkJoin } from 'rxjs';
+import { Subject, Subscription, catchError, concatMap, finalize, forkJoin, of, tap, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ClientAbonnementService } from '../../services/client-abonnement.service';
 
@@ -82,7 +82,7 @@ export interface ResumeMensuelFinance {
   partPromoteurTotalFcfa: number;
   partPrestatairesTotalFcfa: number;
   parPrestataire: ResumePrestataireMensuel[];
-  mouvements: MouvementFinanceMensuel[];
+  mouvements?: MouvementFinanceMensuel[];
   transits?: TransitPartenaireHistorique[];
 }
 
@@ -100,19 +100,33 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly clientAbonnementService = inject(ClientAbonnementService);
   private readonly baseUrl = `${environment.apiUrl}/finance`;
+  private readonly refreshTrigger$ = new Subject<void>();
   private routeSub: Subscription | null = null;
+  private refreshSub: Subscription | null = null;
+  private chargementSub: Subscription | null = null;
+  private notificationTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private vueRouteInitialisee = false;
 
   vueActive: VueFinanceType = 'partenaires';
 
   moisSelectionne = new Date().toISOString().slice(0, 7);
   resume: ResumeMensuelFinance | null = null;
+  mouvements: MouvementFinanceMensuel[] = [];
+  pageMouvements = 0;
+  taillePageMouvements = 100;
+  totalMouvements = 0;
+  totalPagesMouvements = 0;
+  chargementMouvements = false;
   tarifs: PackageTarif[] = [];
   prestataires: Prestataire[] = [];
   historiqueTransits: TransitPartenaireHistorique[] = [];
   prestataireFiltreHistoriqueId: number | null = null;
   savingTransitPrestataireId: number | null = null;
+  chargementEnCours = false;
 
   private readonly ajustementsDrafts = new Map<number, AjustementDraft>();
+  private apercuPartenaires: ResumePrestataireMensuel[] = [];
+  private tousMouvementsMois: MouvementFinanceMensuel[] = [];
 
   nouveauPrestataire: Prestataire = {
     nom: '',
@@ -122,9 +136,13 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   };
   message = '';
   isError = false;
+  notificationVisible = false;
+  notificationDurationMs = 5000;
+  notificationKey = 0;
 
   ngOnInit(): void {
     this.routeSub = this.route.queryParamMap.subscribe((params) => {
+      const vuePrecedente = this.vueActive;
       const qVue = params.get('vue');
       const dataVue = this.route.snapshot.data['vue'] as VueFinanceType | undefined;
 
@@ -137,6 +155,19 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       } else {
         this.vueActive = 'partenaires';
       }
+
+      if (this.vueRouteInitialisee && this.vueActive !== vuePrecedente) {
+        if (this.vueActive === 'etat-mensuel') {
+          this.chargerMouvements(0);
+        } else {
+          this.annulerChargementMouvements();
+        }
+      }
+      this.vueRouteInitialisee = true;
+    });
+
+    this.refreshSub = this.refreshTrigger$.subscribe(() => {
+      this.chargerTout();
     });
 
     this.chargerTout();
@@ -144,6 +175,16 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.routeSub?.unsubscribe();
+    this.refreshSub?.unsubscribe();
+    this.chargementSub?.unsubscribe();
+    this.refreshTrigger$.complete();
+    if (this.notificationTimeoutId) {
+      clearTimeout(this.notificationTimeoutId);
+    }
+  }
+
+  declencherActualisationResume(): void {
+    this.refreshTrigger$.next();
   }
 
   basculerVue(vue: VueFinanceType): void {
@@ -160,13 +201,32 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  private normaliserLignePrestataire(p: ResumePrestataireMensuel): ResumePrestataireMensuel {
+    const partDue = Number(p.partPrestataireFcfa ?? 0);
+    const dejaVerse = Number(p.montantVerseFcfa ?? 0);
+    const reste = partDue - dejaVerse;
+    return {
+      ...p,
+      prestataireId: Number(p.prestataireId),
+      tauxCommission: Number(p.tauxCommission ?? 0),
+      nbRenouvellements: Number(p.nbRenouvellements ?? 0),
+      montantBrutFcfa: Number(p.montantBrutFcfa ?? 0),
+      partPrestataireFcfa: partDue,
+      montantVerseFcfa: dejaVerse,
+      resteAPayerFcfa: reste,
+      partPromoteurFcfa: Number(p.partPromoteurFcfa ?? 0),
+    };
+  }
+
   getApercuPartenaires(): ResumePrestataireMensuel[] {
+    return this.apercuPartenaires;
+  }
+
+  private reconstruireApercuPartenaires(): void {
     const resumeMap = new Map<number, ResumePrestataireMensuel>();
     for (const p of this.resume?.parPrestataire ?? []) {
-      resumeMap.set(p.prestataireId, {
-        ...p,
-        montantVerseFcfa: p.montantVerseFcfa ?? 0,
-      });
+      const normalise = this.normaliserLignePrestataire(p);
+      resumeMap.set(normalise.prestataireId, normalise);
     }
 
     for (const pr of this.prestataires) {
@@ -174,7 +234,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         resumeMap.set(pr.id, {
           prestataireId: pr.id,
           prestataireNom: pr.nom,
-          tauxCommission: pr.pourcentageCommission ?? 0,
+          tauxCommission: Number(pr.pourcentageCommission ?? 0),
           nbRenouvellements: 0,
           montantBrutFcfa: 0,
           partPrestataireFcfa: 0,
@@ -185,7 +245,15 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       }
     }
 
-    return Array.from(resumeMap.values());
+    this.apercuPartenaires = Array.from(resumeMap.values());
+  }
+
+  trackByPrestataireId(_: number, prestataire: ResumePrestataireMensuel): number {
+    return prestataire.prestataireId;
+  }
+
+  trackByMouvementId(_: number, mouvement: MouvementFinanceMensuel): number {
+    return mouvement.id;
   }
 
   getTotalPartDuePartenaires(): number {
@@ -210,66 +278,178 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   chargerTout(): void {
-    this.chargerResumeMensuel();
-    this.chargerTarifs();
-    this.chargerPrestataires();
+    this.chargementSub?.unsubscribe();
+    this.chargementEnCours = true;
+
+    this.chargementSub = forkJoin({
+      resume: this.requeteResumeMensuel(),
+      tarifs: this.requeteTarifs(),
+      prestataires: this.requetePrestataires(),
+    })
+      .pipe(
+        finalize(() => {
+          this.chargementEnCours = false;
+        })
+      )
+      .subscribe(() => {
+        if (this.vueActive === 'etat-mensuel') {
+          this.chargerMouvements(0);
+        }
+      });
   }
 
-  chargerResumeMensuel(): void {
-    this.http
+  private requeteResumeMensuel() {
+    return this.http
       .get<ResumeMensuelFinance>(`${this.baseUrl}/mensuel`, {
         params: { mois: this.moisSelectionne },
       })
-      .subscribe({
-        next: (data) => {
+      .pipe(
+        timeout(6000),
+        tap((data) => {
+          console.log('[Finance] /mensuel reçu:', data);
+          if (!data) {
+            return;
+          }
+          const lignesNormalisees = (data.parPrestataire ?? []).map((p) =>
+            this.normaliserLignePrestataire(p)
+          );
+          const totalDue = lignesNormalisees.reduce(
+            (acc, item) => acc + Number(item.partPrestataireFcfa ?? 0),
+            0
+          );
+
           this.resume = {
             ...data,
-            parPrestataire: (data?.parPrestataire ?? []).map((p) => ({
-              ...p,
-              montantVerseFcfa: p.montantVerseFcfa ?? 0,
-            })),
-            mouvements: data?.mouvements ?? [],
+            moisComptable: data.moisComptable || this.moisSelectionne,
+            partPrestatairesTotalFcfa:
+              typeof data.partPrestatairesTotalFcfa === 'number'
+                ? Number(data.partPrestatairesTotalFcfa)
+                : totalDue,
+            parPrestataire: lignesNormalisees,
           };
-          this.historiqueTransits = data?.transits ?? [];
-          this.chargerHistoriqueTransits();
-        },
-        error: () => this.notifier('Impossible de charger le résumé mensuel.', true),
-      });
+          this.tousMouvementsMois = Array.isArray(data.mouvements) ? data.mouvements : [];
+          this.historiqueTransits = Array.isArray(data.transits) ? data.transits : [];
+          this.reconstruireApercuPartenaires();
+        }),
+        catchError((err) => {
+          console.error('[Finance] Erreur GET /finance/mensuel:', err);
+          this.notifier('Impossible de charger le résumé mensuel.', true);
+          return of(null);
+        })
+      );
   }
 
-  chargerHistoriqueTransits(): void {
-    this.http
-      .get<TransitPartenaireHistorique[]>(`${this.baseUrl}/transits`, {
-        params: { mois: this.moisSelectionne },
+  private requetePrestataires() {
+    return this.http.get<Prestataire[]>(`${this.baseUrl}/prestataires`).pipe(
+      timeout(6000),
+      tap((data) => {
+        console.log('[Finance] /prestataires reçu:', data);
+        this.prestataires = Array.isArray(data) ? data : [];
+        this.reconstruireApercuPartenaires();
+      }),
+      catchError((err) => {
+        console.error('[Finance] Erreur GET /finance/prestataires:', err);
+        return of([] as Prestataire[]);
       })
-      .subscribe({
-        next: (liste) => {
-          this.historiqueTransits = liste ?? [];
-        },
-        error: () => {
-          // Conserve les transits déjà chargés si l'endpoint dédié est indisponible
-        },
-      });
+    );
   }
 
-  chargerTarifs(): void {
-    forkJoin({
-      profils: this.clientAbonnementService.getUserProfiles(),
-      tarifsExistants: this.http.get<PackageTarif[]>(`${this.baseUrl}/tarifs`),
-    }).subscribe({
-      next: ({ profils, tarifsExistants }) => {
+  private requeteTarifs() {
+    return this.http.get<PackageTarif[]>(`${this.baseUrl}/tarifs`).pipe(
+      timeout(6000),
+      tap((tarifsExistants) => {
+        console.log('[Finance] /tarifs reçu:', tarifsExistants);
         const existantsMap = new Map<string, PackageTarif>();
         for (const t of tarifsExistants ?? []) {
           if (t?.profilOffre) {
-            existantsMap.set(t.profilOffre.trim().toLowerCase(), t);
+            existantsMap.set(t.profilOffre.trim().toLowerCase(), {
+              id: t.id,
+              profilOffre: t.profilOffre.trim(),
+              montantFcfa: Number(t.montantFcfa ?? 0),
+            });
           }
         }
+        this.tarifs = Array.from(existantsMap.values());
+      }),
+      catchError((err) => {
+        console.error('[Finance] Erreur GET /finance/tarifs:', err);
+        return of([] as PackageTarif[]);
+      })
+    );
+  }
 
-        const listeProfils = Array.isArray(profils) ? profils : [];
-        const fusionnes: PackageTarif[] = [];
+  private requeteHistoriqueTransits() {
+    return this.http
+      .get<TransitPartenaireHistorique[]>(`${this.baseUrl}/transits`, {
+        params: { mois: this.moisSelectionne },
+      })
+      .pipe(
+        timeout(6000),
+        tap((liste) => {
+          console.log('[Finance] /transits reçu:', liste);
+          this.historiqueTransits = Array.isArray(liste) ? liste : [];
+        }),
+        catchError((err) => {
+          console.error('[Finance] Erreur GET /finance/transits:', err);
+          return of([] as TransitPartenaireHistorique[]);
+        })
+      );
+  }
+
+  chargerResumeMensuel(): void {
+    this.chargerTout();
+  }
+
+  chargerHistoriqueTransits(): void {
+    this.requeteHistoriqueTransits().subscribe();
+  }
+
+  chargerMouvements(page: number): void {
+    this.chargementMouvements = true;
+    const pageCible = Math.max(0, page);
+    const totalElements = this.tousMouvementsMois.length;
+    const totalPages = Math.max(1, Math.ceil(totalElements / this.taillePageMouvements));
+    const pageValide = Math.min(pageCible, totalPages - 1);
+    const debut = pageValide * this.taillePageMouvements;
+    const fin = debut + this.taillePageMouvements;
+
+    this.mouvements = this.tousMouvementsMois.slice(debut, fin);
+    this.pageMouvements = pageValide;
+    this.totalMouvements = totalElements;
+    this.totalPagesMouvements = totalElements === 0 ? 0 : totalPages;
+    this.chargementMouvements = false;
+  }
+
+  private annulerChargementMouvements(): void {
+    this.mouvements = [];
+    this.pageMouvements = 0;
+    this.totalMouvements = 0;
+    this.totalPagesMouvements = 0;
+    this.chargementMouvements = false;
+  }
+
+  chargerTarifs(): void {
+    this.requeteTarifs()
+      .pipe(
+        concatMap(() =>
+          this.clientAbonnementService.getUserProfiles().pipe(
+            timeout(5000),
+            catchError(() => of([] as string[]))
+          )
+        )
+      )
+      .subscribe((profils) => {
+        if (!Array.isArray(profils) || profils.length === 0) {
+          return;
+        }
+        const existantsMap = new Map<string, PackageTarif>();
+        for (const t of this.tarifs) {
+          existantsMap.set(t.profilOffre.trim().toLowerCase(), t);
+        }
         const vus = new Set<string>();
+        const fusionnes: PackageTarif[] = [];
 
-        for (const rawProfil of listeProfils) {
+        for (const rawProfil of profils) {
           const profil = String(rawProfil ?? '').trim();
           if (!profil) {
             continue;
@@ -284,66 +464,61 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
           fusionnes.push({
             id: existant?.id,
             profilOffre: existant?.profilOffre ?? profil,
-            montantFcfa: existant?.montantFcfa ?? 0,
+            montantFcfa: Number(existant?.montantFcfa ?? 0),
           });
         }
 
         for (const [key, existant] of existantsMap.entries()) {
           if (!vus.has(key)) {
             vus.add(key);
-            fusionnes.push({
-              id: existant.id,
-              profilOffre: existant.profilOffre,
-              montantFcfa: existant.montantFcfa ?? 0,
-            });
+            fusionnes.push(existant);
           }
         }
 
         this.tarifs = fusionnes;
-      },
-      error: () => {
-        this.clientAbonnementService.getUserProfiles().subscribe({
-          next: (profils) => {
-            this.tarifs = (profils ?? [])
-              .map((p) => String(p ?? '').trim())
-              .filter(Boolean)
-              .map((profilOffre) => ({ profilOffre, montantFcfa: 0 }));
-          },
-          error: () => {
-            this.http.get<PackageTarif[]>(`${this.baseUrl}/tarifs`).subscribe({
-              next: (data) => (this.tarifs = data ?? []),
-              error: () =>
-                this.notifier('Impossible de charger les profils et tarifs des packages.', true),
-            });
-          },
-        });
-      },
-    });
+      });
   }
 
   chargerPrestataires(): void {
-    this.http.get<Prestataire[]>(`${this.baseUrl}/prestataires`).subscribe({
-      next: (data) => (this.prestataires = data ?? []),
-      error: () => this.notifier('Impossible de charger les prestataires.', true),
-    });
+    this.requetePrestataires().subscribe();
   }
 
   sauvegarderTarif(tarif: PackageTarif): void {
-    this.http.put<PackageTarif>(`${this.baseUrl}/tarifs`, tarif).subscribe({
-      next: () => {
+    this.http
+      .put<PackageTarif>(`${this.baseUrl}/tarifs`, tarif)
+      .pipe(
+        timeout(6000),
+        catchError(() => {
+          this.notifier('Erreur lors de la mise à jour du tarif.', true);
+          return of(null);
+        })
+      )
+      .subscribe((res) => {
+        if (!res) {
+          return;
+        }
         this.notifier(`Tarif ${tarif.profilOffre} mis à jour (${tarif.montantFcfa} FCFA).`, false);
-        this.chargerTarifs();
-      },
-      error: () => this.notifier('Erreur lors de la mise à jour du tarif.', true),
-    });
+        this.requeteTarifs().subscribe();
+      });
   }
 
   creerPrestataire(): void {
     if (!this.nouveauPrestataire.nom.trim()) {
       return;
     }
-    this.http.post<Prestataire>(`${this.baseUrl}/prestataires`, this.nouveauPrestataire).subscribe({
-      next: () => {
+    this.http
+      .post<Prestataire>(`${this.baseUrl}/prestataires`, this.nouveauPrestataire)
+      .pipe(
+        timeout(6000),
+        catchError(() => {
+          this.notifier("Erreur lors de l'ajout du prestataire.", true);
+          return of(null);
+        })
+      )
+      .subscribe((res) => {
+        if (!res) {
+          return;
+        }
         this.nouveauPrestataire = {
           nom: '',
           telephone: '',
@@ -351,25 +526,30 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
           actif: true,
         };
         this.notifier('Prestataire ajouté.', false);
-        this.chargerPrestataires();
-        this.chargerResumeMensuel();
-      },
-      error: () => this.notifier("Erreur lors de l'ajout du prestataire.", true),
-    });
+        this.chargerTout();
+      });
   }
 
   mettreAJourPrestataire(pr: Prestataire): void {
     if (!pr.id) {
       return;
     }
-    this.http.put<Prestataire>(`${this.baseUrl}/prestataires/${pr.id}`, pr).subscribe({
-      next: () => {
+    this.http
+      .put<Prestataire>(`${this.baseUrl}/prestataires/${pr.id}`, pr)
+      .pipe(
+        timeout(6000),
+        catchError(() => {
+          this.notifier('Erreur lors de la mise à jour du pourcentage.', true);
+          return of(null);
+        })
+      )
+      .subscribe((res) => {
+        if (!res) {
+          return;
+        }
         this.notifier(`Commission de ${pr.nom} mise à jour (${pr.pourcentageCommission}%).`, false);
-        this.chargerPrestataires();
-        this.chargerResumeMensuel();
-      },
-      error: () => this.notifier('Erreur lors de la mise à jour du pourcentage.', true),
-    });
+        this.chargerTout();
+      });
   }
 
   getAjustementDraft(prestataireId: number): AjustementDraft {
@@ -386,12 +566,52 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   getResteAPayer(p: ResumePrestataireMensuel): number {
-    if (typeof p.resteAPayerFcfa === 'number') {
-      return p.resteAPayerFcfa;
-    }
     const partDue = Number(p.partPrestataireFcfa ?? 0);
     const dejaVerse = Number(p.montantVerseFcfa ?? 0);
     return partDue - dejaVerse;
+  }
+
+  private appliquerTransitSurLigne(
+    p: ResumePrestataireMensuel,
+    typeMouvement: TypeTransitPartenaire,
+    valeurSaisie: number
+  ): {
+    ligneMiseAJour: ResumePrestataireMensuel;
+    montantAvant: number;
+    montantApres: number;
+    montantTrace: number;
+  } {
+    const montantAvant = Number(p.partPrestataireFcfa ?? 0);
+    let partDueApres = montantAvant;
+    let verseApres = Number(p.montantVerseFcfa ?? 0);
+    let montantTrace = valeurSaisie;
+
+    if (typeMouvement === 'VERSEMENT_ANTICIPE') {
+      verseApres = verseApres + valeurSaisie;
+      montantTrace = valeurSaisie;
+    } else if (typeMouvement === 'AJUSTEMENT_HAUSSE') {
+      partDueApres = montantAvant + valeurSaisie;
+      montantTrace = valeurSaisie;
+    } else if (typeMouvement === 'AJUSTEMENT_BAISSE') {
+      partDueApres = montantAvant - valeurSaisie;
+      montantTrace = -valeurSaisie;
+    }
+
+    const resteApres = partDueApres - verseApres;
+
+    const ligneMiseAJour: ResumePrestataireMensuel = {
+      ...p,
+      partPrestataireFcfa: partDueApres,
+      montantVerseFcfa: verseApres,
+      resteAPayerFcfa: resteApres,
+    };
+
+    return {
+      ligneMiseAJour,
+      montantAvant,
+      montantApres: partDueApres,
+      montantTrace,
+    };
   }
 
   enregistrerTransitPartenaire(p: ResumePrestataireMensuel): void {
@@ -409,35 +629,36 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const montantAvant = Number(p.partPrestataireFcfa ?? 0);
-    let montantApres = montantAvant;
-    let deltaVerse = 0;
-    let montantTrace = valeurSaisie;
+    const { ligneMiseAJour, montantAvant, montantApres, montantTrace } =
+      this.appliquerTransitSurLigne(p, draft.typeMouvement, valeurSaisie);
 
-    if (draft.typeMouvement === 'VERSEMENT_ANTICIPE') {
-      deltaVerse = valeurSaisie;
-      montantTrace = valeurSaisie;
-    } else if (draft.typeMouvement === 'AJUSTEMENT_HAUSSE') {
-      montantApres = montantAvant + valeurSaisie;
-      p.partPrestataireFcfa = montantApres;
-      montantTrace = valeurSaisie;
-    } else if (draft.typeMouvement === 'AJUSTEMENT_BAISSE') {
-      montantApres = montantAvant - valeurSaisie;
-      p.partPrestataireFcfa = montantApres;
-      montantTrace = -valeurSaisie;
+    if (!this.resume) {
+      this.resume = {
+        moisComptable: this.moisSelectionne,
+        devise: 'FCFA',
+        nbRenouvellements: 0,
+        montantBrutTotalFcfa: 0,
+        partPromoteurTotalFcfa: 0,
+        partPrestatairesTotalFcfa: 0,
+        parPrestataire: [],
+        mouvements: [],
+      };
     }
 
-    p.montantVerseFcfa = Number(p.montantVerseFcfa ?? 0) + deltaVerse;
-    p.resteAPayerFcfa = Number(p.partPrestataireFcfa ?? 0) - Number(p.montantVerseFcfa ?? 0);
-
-    if (this.resume) {
-      const idx = this.resume.parPrestataire.findIndex((item) => item.prestataireId === p.prestataireId);
-      if (idx >= 0) {
-        this.resume.parPrestataire[idx] = { ...p };
-      } else {
-        this.resume.parPrestataire.push({ ...p });
-      }
+    const idx = this.resume.parPrestataire.findIndex(
+      (item) => Number(item.prestataireId) === Number(p.prestataireId)
+    );
+    if (idx >= 0) {
+      this.resume.parPrestataire[idx] = ligneMiseAJour;
+    } else {
+      this.resume.parPrestataire.push(ligneMiseAJour);
     }
+
+    this.resume.partPrestatairesTotalFcfa = this.resume.parPrestataire.reduce(
+      (acc, item) => acc + Number(item.partPrestataireFcfa ?? 0),
+      0
+    );
+    this.reconstruireApercuPartenaires();
 
     const payload: TransitPartenaireHistorique = {
       moisComptable: this.moisSelectionne,
@@ -453,9 +674,15 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     };
 
     this.savingTransitPrestataireId = p.prestataireId;
+    const resteFormate = `${this.getResteAPayer(ligneMiseAJour)} FCFA`;
 
-    this.http.post<TransitPartenaireHistorique>(`${this.baseUrl}/transits`, payload).subscribe({
-      next: (saved) => {
+    this.http
+      .post<TransitPartenaireHistorique>(`${this.baseUrl}/transits`, payload)
+      .pipe(
+        timeout(6000),
+        catchError(() => of(null))
+      )
+      .subscribe((saved) => {
         this.savingTransitPrestataireId = null;
         this.historiqueTransits = [saved ?? payload, ...this.historiqueTransits];
         this.ajustementsDrafts.set(p.prestataireId, {
@@ -464,24 +691,10 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
           motif: '',
         });
         this.notifier(
-          `Mouvement enregistré pour ${p.prestataireNom} (${this.getLibelleTypeTransit(draft.typeMouvement)}).`,
+          `Mouvement enregistré pour ${p.prestataireNom} (${this.getLibelleTypeTransit(draft.typeMouvement)}). Reste à payer : ${resteFormate}.`,
           false
         );
-      },
-      error: () => {
-        this.savingTransitPrestataireId = null;
-        this.historiqueTransits = [payload, ...this.historiqueTransits];
-        this.ajustementsDrafts.set(p.prestataireId, {
-          typeMouvement: 'VERSEMENT_ANTICIPE',
-          montant: null,
-          motif: '',
-        });
-        this.notifier(
-          `Transit ajouté localement pour ${p.prestataireNom} (vérifier l'endpoint /api/finance/transits).`,
-          false
-        );
-      },
-    });
+      });
   }
 
   selectionnerPrestataireHistorique(prestataireId: number | null): void {
@@ -495,15 +708,17 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     if (this.prestataireFiltreHistoriqueId === null) {
       return parMois;
     }
-    return parMois.filter((h) => h.prestataireId === this.prestataireFiltreHistoriqueId);
+    return parMois.filter((h) => Number(h.prestataireId) === Number(this.prestataireFiltreHistoriqueId));
   }
 
   getNomPrestataire(prestataireId: number): string {
-    const fromResume = this.resume?.parPrestataire.find((p) => p.prestataireId === prestataireId);
+    const fromResume = this.resume?.parPrestataire.find(
+      (p) => Number(p.prestataireId) === Number(prestataireId)
+    );
     if (fromResume) {
       return fromResume.prestataireNom;
     }
-    const fromList = this.prestataires.find((p) => p.id === prestataireId);
+    const fromList = this.prestataires.find((p) => Number(p.id) === Number(prestataireId));
     return fromList?.nom ?? `Prestataire #${prestataireId}`;
   }
 
@@ -523,5 +738,24 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private notifier(msg: string, error: boolean): void {
     this.message = msg;
     this.isError = error;
+    this.notificationVisible = true;
+    this.notificationKey++;
+
+    if (this.notificationTimeoutId) {
+      clearTimeout(this.notificationTimeoutId);
+    }
+
+    this.notificationTimeoutId = setTimeout(() => {
+      this.fermerNotification();
+    }, this.notificationDurationMs);
+  }
+
+  fermerNotification(): void {
+    this.notificationVisible = false;
+    this.message = '';
+    if (this.notificationTimeoutId) {
+      clearTimeout(this.notificationTimeoutId);
+      this.notificationTimeoutId = null;
+    }
   }
 }

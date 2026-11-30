@@ -8,6 +8,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -67,6 +70,37 @@ public class FinanceController {
                     .body(Map.of("message", "Format de mois invalide (attendu : YYYY-MM)."));
         }
         return ResponseEntity.ok(financeComptabiliteService.construireResumeMensuel(moisCible));
+    }
+
+    @GetMapping("/mensuel/mouvements")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> getMouvementsMensuels(
+            @RequestParam(required = false) String mois,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size) {
+        String moisCible = normaliserMois(mois);
+        if (moisCible == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Format de mois invalide (attendu : YYYY-MM)."));
+        }
+        if (page < 0 || size < 1 || size > 100) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "La page doit être supérieure ou égale à 0 et la taille comprise entre 1 et 100."));
+        }
+
+        Page<?> mouvements = financeComptabiliteService.getMouvementsMensuels(
+                moisCible,
+                PageRequest.of(
+                        page,
+                        size,
+                        Sort.by(Sort.Order.desc("dateOperation"), Sort.Order.desc("id"))));
+        return ResponseEntity.ok(Map.of(
+                "content", mouvements.getContent(),
+                "page", mouvements.getNumber(),
+                "size", mouvements.getSize(),
+                "totalElements", mouvements.getTotalElements(),
+                "totalPages", mouvements.getTotalPages()));
     }
 
     @GetMapping("/tarifs")
