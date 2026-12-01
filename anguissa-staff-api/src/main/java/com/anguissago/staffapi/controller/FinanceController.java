@@ -72,6 +72,16 @@ public class FinanceController {
         return ResponseEntity.ok(financeComptabiliteService.construireResumeMensuel(moisCible));
     }
 
+    @GetMapping("/mouvements")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> getMouvements(
+            @RequestParam(required = false) String mois,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "200") int size) {
+        return getMouvementsMensuels(mois, page, size);
+    }
+
     @GetMapping("/mensuel/mouvements")
     @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
     @Transactional(readOnly = true)
@@ -84,9 +94,9 @@ public class FinanceController {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "Format de mois invalide (attendu : YYYY-MM)."));
         }
-        if (page < 0 || size < 1 || size > 100) {
+        if (page < 0 || size < 1 || size > 500) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("message", "La page doit être supérieure ou égale à 0 et la taille comprise entre 1 et 100."));
+                    .body(Map.of("message", "La page doit être supérieure ou égale à 0 et la taille comprise entre 1 et 500."));
         }
 
         Page<?> mouvements = financeComptabiliteService.getMouvementsMensuels(

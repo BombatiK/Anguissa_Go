@@ -46,7 +46,9 @@
         [(ngModel)]="moisSelectionne"
         (change)="chargerResumeMensuel()"
       />
-      <button type="button" class="btn-primary" (click)="chargerTout()">Actualiser</button>
+      <button type="button" class="btn-primary" (click)="chargerTout()" [disabled]="chargementEnCours">
+        {{ chargementEnCours ? 'Chargement...' : 'Actualiser' }}
+      </button>
     </div>
   </header>
 
@@ -81,7 +83,7 @@
         <button
           type="button"
           class="btn-secondary"
-          (click)="selectionnerPrestataireHistorique(null)"
+          (click)="selectionnerPrestataireHistorique(null, true)"
         >
           {{ prestataireFiltreHistoriqueId === null ? 'Tous les transits affichés' : 'Voir tous les transits' }}
         </button>
@@ -99,7 +101,7 @@
             <button
               type="button"
               class="btn-secondary"
-              (click)="selectionnerPrestataireHistorique(p.prestataireId)"
+              (click)="selectionnerPrestataireHistorique(p.prestataireId, true)"
             >
               Historique
             </button>
@@ -164,21 +166,24 @@
       </div>
     </section>
 
-    <section class="card-block">
+    <section id="historiqueTransitsSection" class="card-block">
       <div class="section-header-flex">
         <h3>
           Historique des versements & avances ({{ moisSelectionne }})
           <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId !== null">
             — {{ getNomPrestataire(prestataireFiltreHistoriqueId) }}
           </span>
+          <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId === null">
+            — Tous les transits du mois
+          </span>
         </h3>
         <button
           type="button"
           class="btn-secondary"
           *ngIf="prestataireFiltreHistoriqueId !== null"
-          (click)="selectionnerPrestataireHistorique(null)"
+          (click)="selectionnerPrestataireHistorique(null, false)"
         >
-          Afficher tout le mois
+          Tous les transits du mois
         </button>
       </div>
 
@@ -195,12 +200,15 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let h of getHistoriqueFiltre()">
+            <tr *ngFor="let h of getHistoriqueFiltre(); trackBy: trackByTransitId">
               <td class="col-left">{{ h.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
               <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
               <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
               <td class="col-right">
-                <strong [class.solde-negatif]="h.typeMouvement === 'AVANCE'" [class.solde-positif]="h.typeMouvement === 'VERSEMENT'">
+                <strong
+                  [class.solde-negatif]="h.typeMouvement === 'AVANCE'"
+                  [class.solde-positif]="h.typeMouvement === 'VERSEMENT'"
+                >
                   {{ fmt(h.montant) }}
                 </strong>
               </td>
@@ -208,7 +216,13 @@
               <td class="col-left">{{ h.auteur || 'Système' }}</td>
             </tr>
             <tr *ngIf="getHistoriqueFiltre().length === 0">
-              <td colspan="6" class="empty col-center">Aucune transaction enregistrée pour cette sélection.</td>
+              <td colspan="6" class="empty col-center">
+                {{
+                  chargementHistoriqueTransits
+                    ? 'Chargement des transits...'
+                    : 'Aucune transaction enregistrée pour cette sélection.'
+                }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -252,7 +266,8 @@
                     min="0"
                     max="100"
                     step="0.5"
-                    [(ngModel)]="pr.pourcentageCommission"
+                    [ngModel]="pr.pourcentageCommission"
+                    (ngModelChange)="onPourcentagePrestataireChange(pr, $event)"
                   />
                   <span class="unit">%</span>
                 </div>
@@ -302,7 +317,7 @@
         <button
           type="button"
           class="btn-secondary"
-          (click)="selectionnerPrestataireHistorique(null)"
+          (click)="selectionnerPrestataireHistorique(null, true)"
         >
           {{ prestataireFiltreHistoriqueId === null ? 'Tous les transits du mois' : 'Voir tous les transits' }}
         </button>
@@ -334,14 +349,15 @@
                     min="0"
                     max="100"
                     step="0.5"
-                    [(ngModel)]="p.tauxCommission"
+                    [ngModel]="getTauxDraftLigne(p)"
+                    (ngModelChange)="setTauxDraftLigne(p.prestataireId, $event)"
                   />
                   <span class="unit">%</span>
                   <button
                     type="button"
                     class="btn-secondary"
                     [disabled]="savingPourcentageId === p.prestataireId"
-                    (click)="mettreAJourPourcentageLigne(p.prestataireId, p.tauxCommission)"
+                    (click)="mettreAJourPourcentageLigne(p.prestataireId, getTauxDraftLigne(p))"
                   >
                     {{ savingPourcentageId === p.prestataireId ? '...' : 'Sauver %' }}
                   </button>
@@ -389,7 +405,7 @@
                 <button
                   type="button"
                   class="btn-secondary"
-                  (click)="selectionnerPrestataireHistorique(p.prestataireId)"
+                  (click)="selectionnerPrestataireHistorique(p.prestataireId, true)"
                 >
                   Historique
                 </button>
@@ -397,6 +413,69 @@
             </tr>
             <tr *ngIf="getApercuPartenaires().length === 0">
               <td colspan="9" class="empty col-center">Aucun mouvement prestataire sur ce mois.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="historiqueTransitsSection" class="card-block" *ngIf="resume">
+      <div class="section-header-flex">
+        <h3>
+          Historique des versements & avances ({{ resume.moisComptable }})
+          <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId !== null">
+            — {{ getNomPrestataire(prestataireFiltreHistoriqueId) }}
+          </span>
+          <span class="sub-badge" *ngIf="prestataireFiltreHistoriqueId === null">
+            — Tous les transits du mois
+          </span>
+        </h3>
+        <button
+          type="button"
+          class="btn-secondary"
+          *ngIf="prestataireFiltreHistoriqueId !== null"
+          (click)="selectionnerPrestataireHistorique(null, false)"
+        >
+          Tous les transits du mois
+        </button>
+      </div>
+
+      <div class="table-scroll-x">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-left">Date / Heure</th>
+              <th class="col-left">Bénéficiaire</th>
+              <th class="col-left">Transaction</th>
+              <th class="col-right">Montant</th>
+              <th class="col-left">Motif / Traçabilité</th>
+              <th class="col-left">Auteur</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let h of getHistoriqueFiltre(); trackBy: trackByTransitId">
+              <td class="col-left">{{ h.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
+              <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
+              <td class="col-right">
+                <strong
+                  [class.solde-negatif]="h.typeMouvement === 'AVANCE'"
+                  [class.solde-positif]="h.typeMouvement === 'VERSEMENT'"
+                >
+                  {{ fmt(h.montant) }}
+                </strong>
+              </td>
+              <td class="col-left">{{ h.motif || '—' }}</td>
+              <td class="col-left">{{ h.auteur || 'Système' }}</td>
+            </tr>
+            <tr *ngIf="getHistoriqueFiltre().length === 0">
+              <td colspan="6" class="empty col-center">
+                {{
+                  chargementHistoriqueTransits
+                    ? 'Chargement des transits...'
+                    : 'Aucune transaction enregistrée pour cette sélection.'
+                }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -420,7 +499,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let t of tarifs; let idx = index">
+              <tr *ngFor="let t of tarifs; let idx = index; trackBy: trackByTarif">
                 <td class="col-left"><strong>{{ t.profilOffre }}</strong></td>
                 <td class="col-right">
                   <div class="inline-cell-right">
@@ -443,6 +522,104 @@
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div class="card-block config-card">
+        <div class="section-header-flex">
+          <h3>Matériel pris par prestataire</h3>
+          <span class="sub-badge">Dette : {{ fmt(getTotalDetteMaterielleAffichee()) }} FCFA</span>
+        </div>
+
+        <div class="inline-ajustement">
+          <select
+            name="materielPrestataireSelect"
+            aria-label="Prestataire concerné par le matériel"
+            [(ngModel)]="prestataireSelectionneMaterielId"
+          >
+            <option [ngValue]="null">Tous les prestataires</option>
+            <option *ngFor="let pr of prestataires" [ngValue]="pr.id">
+              {{ pr.nom }}
+            </option>
+          </select>
+          <input
+            type="text"
+            name="materielDesignation"
+            placeholder="Matériel (ex. Modem)"
+            [(ngModel)]="nouveauMateriel.designation"
+          />
+          <input
+            type="number"
+            name="materielQuantite"
+            min="1"
+            step="1"
+            placeholder="Qté"
+            [(ngModel)]="nouveauMateriel.quantite"
+          />
+          <input
+            type="number"
+            name="materielPrix"
+            min="0"
+            step="500"
+            placeholder="Prix FCFA"
+            [(ngModel)]="nouveauMateriel.prixUnitaireFcfa"
+          />
+          <button type="button" class="btn-primary" (click)="ajouterMaterielPrestataire()">
+            + Ajouter
+          </button>
+        </div>
+
+        <div class="tarifs-scroll-wrapper">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th class="col-left">Matériel</th>
+                <th class="col-center">Qté</th>
+                <th class="col-right">Total</th>
+                <th class="col-center">Statut / Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let item of getLignesMaterielAffichees(); trackBy: trackByMateriel">
+                <td class="col-left">
+                  <strong>{{ item.designation }}</strong>
+                  <div class="partner-meta" *ngIf="item.prestataireId">
+                    {{ item.prestataireNom || getNomPrestataire(item.prestataireId) }}
+                  </div>
+                </td>
+                <td class="col-center">{{ item.quantite }}</td>
+                <td class="col-right">
+                  <strong>{{ fmt(item.totalFcfa) }}</strong> <span class="unit">FCFA</span>
+                </td>
+                <td class="col-center">
+                  <span *ngIf="item.rembourse" class="sub-badge">Remboursé</span>
+                  <button
+                    *ngIf="!item.rembourse"
+                    type="button"
+                    class="btn-secondary"
+                    (click)="supprimerLigneMateriel(item)"
+                  >
+                    Retirer
+                  </button>
+                </td>
+              </tr>
+              <tr *ngIf="getLignesMaterielAffichees().length === 0">
+                <td colspan="4" class="empty col-center">Aucun matériel pris enregistré.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section-header-flex">
+          <span>Total dû matériel : <strong>{{ fmt(getTotalDetteMaterielleAffichee()) }} FCFA</strong></span>
+          <button
+            type="button"
+            class="btn-save"
+            [disabled]="savingRemboursementMateriel || getTotalDetteMaterielleAffichee() <= 0"
+            (click)="rembourserDetteMaterielle()"
+          >
+            {{ savingRemboursementMateriel ? '...' : 'Remboursement' }}
+          </button>
         </div>
       </div>
     </section>
@@ -482,7 +659,7 @@
               <th class="col-left">Client / Libellé</th>
               <th class="col-left">Origine</th>
               <th class="col-left">Bénéficiaire</th>
-              <th class="col-left">Package</th>
+              <th class="col-left">Package / Transaction</th>
               <th class="col-right">Montant</th>
               <th class="col-right">Part Prestataire</th>
               <th class="col-right">Part Promoteur</th>

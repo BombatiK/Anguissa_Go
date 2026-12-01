@@ -8,6 +8,10 @@ import {
   ClientAbonnementService,
   CreateClientPayload,
 } from '../../services/client-abonnement.service';
+import {
+  FinanceEventService,
+  MaterielClientPayload,
+} from '../../services/finance-event.service';
 import { Abonnement, Client } from '../../models/client-abonnement.model';
 import { environment } from '../../../environments/environment';
 
@@ -45,6 +49,11 @@ interface MikrotikSyncSummary {
   totalMikrotikUsers?: number;
 }
 
+type CreateClientAvecMaterielPayload = CreateClientPayload & {
+  detteMaterielle?: number | null;
+  materiels?: MaterielClientPayload[];
+};
+
 @Component({
   selector: 'app-client-dashboard',
   standalone: true,
@@ -54,12 +63,15 @@ interface MikrotikSyncSummary {
 })
 export class ClientDashboardComponent implements OnInit, OnDestroy {
   private readonly clientService = inject(ClientAbonnementService);
+  private readonly financeEventService = inject(FinanceEventService);
   private readonly http = inject(HttpClient);
   private readonly sanitizer = inject(DomSanitizer);
 
   private static readonly DUREE_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
   private static readonly SEUIL_ROUGE_CLAIR_JOURS = 3;
   private static readonly SEUIL_ORANGE_POURCENTAGE = 50;
+
+  isAdmin = false;
 
   clients: Client[] = [];
   filteredClients: Client[] = [];
@@ -142,6 +154,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   selectedGpsClient: Client | null = null;
 
   ngOnInit(): void {
+    this.verifierRoleAdmin();
     this.chargerProfilsOffres();
     this.chargerPrestatairesActifs();
     this.chargerClients();
@@ -154,8 +167,64 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.detruireCartePicker();
   }
 
+  private verifierRoleAdmin(): void {
+    const rawUser =
+      localStorage.getItem('user') ||
+      localStorage.getItem('currentUser') ||
+      localStorage.getItem('auth_user') ||
+      sessionStorage.getItem('user');
+
+    const roles: string[] = [];
+
+    if (rawUser) {
+      try {
+        const parsed = JSON.parse(rawUser) as Record<string, unknown>;
+        const singleRole = parsed['role'] ?? parsed['authority'];
+        const listRoles = parsed['roles'] ?? parsed['authorities'];
+
+        if (typeof singleRole === 'string') {
+          roles.push(singleRole);
+        }
+        if (Array.isArray(listRoles)) {
+          for (const item of listRoles) {
+            if (typeof item === 'string') {
+              roles.push(item);
+            } else if (item && typeof item === 'object') {
+              const auth =
+                (item as Record<string, unknown>)['authority'] ??
+                (item as Record<string, unknown>)['name'];
+              if (typeof auth === 'string') {
+                roles.push(auth);
+              }
+            }
+          }
+        }
+      } catch {
+        roles.push(rawUser);
+      }
+    }
+
+    const directRole =
+      localStorage.getItem('role') ||
+      localStorage.getItem('roles') ||
+      sessionStorage.getItem('role') ||
+      '';
+    if (directRole) {
+      roles.push(directRole);
+    }
+
+    this.isAdmin = roles.some((r) => {
+      const normalized = String(r).toUpperCase();
+      return normalized === 'ADMIN' || normalized === 'ROLE_ADMIN' || normalized.includes('ADMIN');
+    });
+  }
+
   private notifierFinanceRefresh(): void {
-    window.dispatchEvent(new CustomEvent('finance:refresh'));
+    this.financeEventService.emitFinanceRefresh();
+  }
+
+  private notifierMaterielRefresh(): void {
+    this.financeEventService.emitMaterielRefresh();
   }
 
   @HostListener('window:keydown', ['$event'])
@@ -366,7 +435,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   }
 
   supprimerClientComplet(client: Client): void {
-    if (!client?.id || this.deletingClientId === client.id) {
+    if (!this.isAdmin || !client?.id || this.deletingClientId === client.id) {
       return;
     }
 
@@ -391,6 +460,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.clients = this.clients.filter((c) => c.id !== clientId);
         this.appliquerFiltres();
         this.notifierFinanceRefresh();
+        this.notifierMaterielRefresh();
         this.afficherToast(
           `Client "${nomComplet}" supprimé en base et sur le MikroTik.`,
           'success'
@@ -669,7 +739,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     } else if (!Number.isNaN(expMs)) {
       const debutEstime = expMs - ClientDashboardComponent.DUREE_CYCLE_MS;
       const ecoule = Math.max(0, maintenant - debutEstime);
-      pourcentageEcoule = Math.min(100, Math.round((ecoule / ClientDashboardComponent.DUREE_CYCLE_MS) * 100));
+      pourcentageEcoule = Math.min(
+        100,
+        Math.round((ecoule / ClientDashboardComponent.DUREE_CYCLE_MS) * 100)
+      );
     }
 
     let joursRestants: number | null = null;
@@ -691,7 +764,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       };
     }
 
-    if (pourcentageEcoule !== null && pourcentageEcoule >= ClientDashboardComponent.SEUIL_ORANGE_POURCENTAGE) {
+    if (
+      pourcentageEcoule !== null &&
+      pourcentageEcoule >= ClientDashboardComponent.SEUIL_ORANGE_POURCENTAGE
+    ) {
       return {
         libelle: libelleJours,
         cssClass: 'row-orange',
@@ -842,12 +918,35 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   }
 
   creerNouveauClient(): void {
-    if (!this.newClientForm.nom.trim() || !this.newClientForm.prenom.trim() || !this.newClientForm.telephone.trim()) {
+    const nom = (this.newClientForm.nom ?? '').trim();
+    const prenom = (this.newClientForm.prenom ?? '').trim();
+    const telephone = (this.newClientForm.telephone ?? '').trim();
+
+    const champsManquants: string[] = [];
+    if (!nom) {
+      champsManquants.push('nom');
+    }
+    if (!prenom) {
+      champsManquants.push('prénom');
+    }
+    if (!telephone) {
+      champsManquants.push('téléphone');
+    }
+
+    if (champsManquants.length > 0) {
+      this.afficherToast(
+        `Veuillez renseigner le(s) champ(s) obligatoire(s) : ${champsManquants.join(', ')}.`,
+        'error'
+      );
       return;
     }
 
-    if (this.newClientForm.sourceType === 'PRESTATAIRE' && !this.newClientForm.prestataireId) {
-      this.afficherToast('Veuillez sélectionner un prestataire référent.', 'error');
+    const estPrestataire = this.newClientForm.sourceType === 'PRESTATAIRE';
+    if (estPrestataire && !this.newClientForm.prestataireId) {
+      this.afficherToast(
+        'Veuillez renseigner le champ obligatoire : prestataire référent.',
+        'error'
+      );
       return;
     }
 
@@ -858,43 +957,61 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const montantMateriel = rawMontant === '' || rawMontant === null ? 0 : Number(rawMontant);
 
     if (
-      this.newClientForm.sourceType === 'PRESTATAIRE' &&
+      estPrestataire &&
       this.materielPrisChezPromoteur &&
       (!montantMateriel || Number.isNaN(montantMateriel) || montantMateriel <= 0)
     ) {
-      this.afficherToast('Veuillez saisir un montant à verser au promoteur strictement positif.', 'error');
+      this.afficherToast(
+        'Veuillez renseigner un montant à verser au promoteur strictement positif.',
+        'error'
+      );
       return;
     }
 
-    const payload: CreateClientPayload = {
+    const aDuMateriel =
+      estPrestataire && this.materielPrisChezPromoteur && montantMateriel > 0;
+    const nomClient = `${prenom} ${nom}`.trim();
+    const designationMateriel =
+      this.motifMaterielPromoteur.trim() ||
+      `Matériel installation (${this.nouveauClientProfilOffre?.trim() || 'Offre'}) - ${nomClient}`;
+
+    const materielsPayload: MaterielClientPayload[] = aDuMateriel
+      ? [
+          {
+            designation: designationMateriel,
+            quantite: 1,
+            prixUnitaire: Math.abs(montantMateriel),
+          },
+        ]
+      : [];
+
+    const payload: CreateClientAvecMaterielPayload = {
       ...this.newClientForm,
-      nom: this.newClientForm.nom.trim(),
-      prenom: this.newClientForm.prenom.trim(),
-      telephone: this.newClientForm.telephone.trim(),
+      nom,
+      prenom,
+      telephone,
       macAdresse: this.newClientForm.macAdresse?.trim() || '',
       email: this.newClientForm.email?.trim() || '',
       positionGps: this.newClientForm.positionGps?.trim() || '',
-      sourceType: this.newClientForm.sourceType === 'PRESTATAIRE' ? 'PRESTATAIRE' : 'PROMOTEUR',
-      prestataireId:
-        this.newClientForm.sourceType === 'PRESTATAIRE' ? this.newClientForm.prestataireId : null,
+      sourceType: estPrestataire ? 'PRESTATAIRE' : 'PROMOTEUR',
+      prestataireId: estPrestataire ? this.newClientForm.prestataireId : null,
       profilOffre: this.nouveauClientProfilOffre?.trim() || undefined,
+      detteMaterielle: aDuMateriel ? Math.abs(montantMateriel) : null,
+      materiels: materielsPayload,
     };
 
     this.clientService.createClient(payload).subscribe({
-      next: () => {
+      next: (createdResponse) => {
         this.showNewClientModal = false;
         this.afficherToast('Client créé avec succès.', 'success');
         this.chargerClients(true);
 
-        if (
-          payload.sourceType === 'PRESTATAIRE' &&
-          payload.prestataireId &&
-          this.materielPrisChezPromoteur &&
-          montantMateriel > 0
-        ) {
+        if (aDuMateriel && payload.prestataireId) {
           const moisCourant = new Date().toISOString().slice(0, 7);
-          const prSelectionne = this.prestatairesDisponibles.find((p) => p.id === payload.prestataireId);
-          const nomClient = `${payload.prenom} ${payload.nom}`.trim();
+          const prSelectionne = this.prestatairesDisponibles.find(
+            (p) => p.id === payload.prestataireId
+          );
+          const createdObj = (createdResponse ?? {}) as { id?: number };
           const motifFinal =
             this.motifMaterielPromoteur.trim() ||
             `Rappel recouvrement matériel (${payload.profilOffre || 'Offre'}) - Client ${nomClient}`;
@@ -911,11 +1028,52 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
               dateOperation: new Date().toISOString(),
             })
             .subscribe({
-              next: () => this.notifierFinanceRefresh(),
-              error: () => this.notifierFinanceRefresh(),
+              next: () => {
+                this.financeEventService.notifyClientCreated({
+                  sourceType: payload.sourceType,
+                  prestataireId: payload.prestataireId,
+                  detteMaterielle: payload.detteMaterielle,
+                  materiels: payload.materiels,
+                });
+              },
+              error: () => {
+                // Fallback si le backend n'a pas encore persisté la ligne matériel via /api/clients
+                this.http
+                  .post(`${environment.apiUrl}/finance/materiels`, {
+                    clientId: createdObj.id ?? null,
+                    prestataireId: payload.prestataireId,
+                    moisComptable: moisCourant,
+                    designation: designationMateriel,
+                    quantite: 1,
+                    prixUnitaireFcfa: Math.abs(montantMateriel),
+                  })
+                  .subscribe({
+                    next: () => {
+                      this.financeEventService.notifyClientCreated({
+                        sourceType: payload.sourceType,
+                        prestataireId: payload.prestataireId,
+                        detteMaterielle: payload.detteMaterielle,
+                        materiels: payload.materiels,
+                      });
+                    },
+                    error: () => {
+                      this.financeEventService.notifyClientCreated({
+                        sourceType: payload.sourceType,
+                        prestataireId: payload.prestataireId,
+                        detteMaterielle: payload.detteMaterielle,
+                        materiels: payload.materiels,
+                      });
+                    },
+                  });
+              },
             });
         } else {
-          this.notifierFinanceRefresh();
+          this.financeEventService.notifyClientCreated({
+            sourceType: payload.sourceType,
+            prestataireId: payload.prestataireId,
+            detteMaterielle: null,
+            materiels: [],
+          });
         }
       },
       error: (err) => {
@@ -954,8 +1112,12 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     this.updateAboForm = {
       profilOffre: aboValide?.profilOffre ?? this.offresDisponibles[0] ?? '',
-      activation: aboValide?.activation ? this.toDateTimeLocalValue(aboValide.activation) : maintenantLocal,
-      expiration: aboValide?.expiration ? this.toDateTimeLocalValue(aboValide.expiration) : dans30JoursLocal,
+      activation: aboValide?.activation
+        ? this.toDateTimeLocalValue(aboValide.activation)
+        : maintenantLocal,
+      expiration: aboValide?.expiration
+        ? this.toDateTimeLocalValue(aboValide.expiration)
+        : dans30JoursLocal,
       puissanceSignal: aboValide?.puissanceSignal ?? null,
       commentaire: aboValide?.commentaire ?? '',
     };
@@ -965,9 +1127,8 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
   ouvrirSelecteurCarte(target: 'new' | 'update'): void {
     this.mapPickerTarget = target;
-    const raw = (
-      target === 'new' ? this.newClientForm.positionGps : this.updateClientForm.positionGps
-    ) ?? '';
+    const raw =
+      (target === 'new' ? this.newClientForm.positionGps : this.updateClientForm.positionGps) ?? '';
     const parts = raw
       .trim()
       .split(',')
@@ -1085,7 +1246,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const lat = this.pickerLatInput.trim();
     const lng = this.pickerLngInput.trim();
     if (!lat || !lng || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) {
-      this.afficherToast('Veuillez cliquer sur la carte ou saisir des coordonnées valides.', 'error');
+      this.afficherToast(
+        'Veuillez cliquer sur la carte ou saisir des coordonnées valides.',
+        'error'
+      );
       return;
     }
     const formatted = `${lat}, ${lng}`;
@@ -1102,8 +1266,34 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const nom = (this.updateClientForm.nom ?? '').trim();
+    const prenom = (this.updateClientForm.prenom ?? '').trim();
+    const telephone = (this.updateClientForm.telephone ?? '').trim();
+
+    const champsManquants: string[] = [];
+    if (!nom) {
+      champsManquants.push('nom');
+    }
+    if (!prenom) {
+      champsManquants.push('prénom');
+    }
+    if (!telephone) {
+      champsManquants.push('téléphone');
+    }
+
+    if (champsManquants.length > 0) {
+      this.afficherToast(
+        `Veuillez renseigner le(s) champ(s) obligatoire(s) : ${champsManquants.join(', ')}.`,
+        'error'
+      );
+      return;
+    }
+
     if (this.updateClientForm.sourceType === 'PRESTATAIRE' && !this.updateClientForm.prestataireId) {
-      this.afficherToast('Veuillez sélectionner un prestataire référent.', 'error');
+      this.afficherToast(
+        'Veuillez renseigner le champ obligatoire : prestataire référent.',
+        'error'
+      );
       return;
     }
 
@@ -1112,9 +1302,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const clientRef = this.updatingClient;
 
     const clientPayload: Partial<CreateClientPayload> = {
-      nom: (this.updateClientForm.nom ?? '').trim(),
-      prenom: (this.updateClientForm.prenom ?? '').trim(),
-      telephone: (this.updateClientForm.telephone ?? '').trim(),
+      nom,
+      prenom,
+      telephone,
       macAdresse: (this.updateClientForm.macAdresse ?? '').trim(),
       email: (this.updateClientForm.email ?? '').trim(),
       positionGps: (this.updateClientForm.positionGps ?? '').trim(),
@@ -1147,6 +1337,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
             this.showUpdateModal = false;
             this.afficherToast('Client et abonnement mis à jour avec succès.', 'success');
             this.notifierFinanceRefresh();
+            this.notifierMaterielRefresh();
             this.clientService.getAbonnementsByClient(clientId).subscribe({
               next: (abos) => {
                 clientRef.abonnements = [...(abos ?? [])];
@@ -1165,7 +1356,8 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
             const detail =
               err?.status === 404
                 ? `Endpoint abonnement introuvable (${err?.url ?? 'PUT /api/abonnements/...'}).`
-                : err?.error?.message || "Client mis à jour, mais erreur lors de l'enregistrement de l'abonnement.";
+                : err?.error?.message ||
+                  "Client mis à jour, mais erreur lors de l'enregistrement de l'abonnement.";
             this.afficherToast(detail, 'error');
             this.chargerClients(true);
             this.notifierFinanceRefresh();
@@ -1174,7 +1366,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.savingUpdate = false;
-        this.afficherToast(err?.error?.message || 'Erreur lors de la mise à jour du client.', 'error');
+        this.afficherToast(
+          err?.error?.message || 'Erreur lors de la mise à jour du client.',
+          'error'
+        );
       },
     });
   }
@@ -1215,7 +1410,11 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.selectedGpsClient = null;
   }
 
-  ouvrirCoordonneesDansGoogleMaps(lat?: string | null, lng?: string | null, event?: Event): void {
+  ouvrirCoordonneesDansGoogleMaps(
+    lat?: string | null,
+    lng?: string | null,
+    event?: Event
+  ): void {
     if (event) {
       event.preventDefault();
       event.stopPropagation();

@@ -1,6 +1,8 @@
 package com.anguissago.staffapi.controller;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -12,8 +14,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -66,6 +71,9 @@ public class ClientController {
     private final MikroTikService mikroTikService;
     private final WahaNotificationService wahaNotificationService;
 
+    @Autowired(required = false)
+    private ApplicationContext applicationContext;
+
     public ClientController(
             ClientRepository clientRepository,
             AbonnementRepository abonnementRepository,
@@ -89,6 +97,36 @@ public class ClientController {
             Long prestataireId) {
     }
 
+    public static class MaterielPrisItem {
+        private String designation;
+        private Integer quantite;
+        private BigDecimal prixUnitaire;
+
+        public String getDesignation() {
+            return designation;
+        }
+
+        public void setDesignation(String designation) {
+            this.designation = designation;
+        }
+
+        public Integer getQuantite() {
+            return quantite;
+        }
+
+        public void setQuantite(Integer quantite) {
+            this.quantite = quantite;
+        }
+
+        public BigDecimal getPrixUnitaire() {
+            return prixUnitaire;
+        }
+
+        public void setPrixUnitaire(BigDecimal prixUnitaire) {
+            this.prixUnitaire = prixUnitaire;
+        }
+    }
+
     public static class CreateClientWithAbonnementRequest {
         private String nom;
         private String prenom;
@@ -103,110 +141,45 @@ public class ClientController {
         private LocalDateTime expiration;
         private String commentaire;
         private BigDecimal puissanceSignal;
+        private BigDecimal montantAbonnement;
+        private BigDecimal pourcentagePromoteur;
+        private BigDecimal detteMaterielle;
+        private List<MaterielPrisItem> materiels;
 
-        public String getNom() {
-            return nom;
-        }
-
-        public void setNom(String nom) {
-            this.nom = nom;
-        }
-
-        public String getPrenom() {
-            return prenom;
-        }
-
-        public void setPrenom(String prenom) {
-            this.prenom = prenom;
-        }
-
-        public String getTelephone() {
-            return telephone;
-        }
-
-        public void setTelephone(String telephone) {
-            this.telephone = telephone;
-        }
-
-        public String getMacAdresse() {
-            return macAdresse;
-        }
-
-        public void setMacAdresse(String macAdresse) {
-            this.macAdresse = macAdresse;
-        }
-
-        public String getEmail() {
-            return email;
-        }
-
-        public void setEmail(String email) {
-            this.email = email;
-        }
-
-        public String getPositionGps() {
-            return positionGps;
-        }
-
-        public void setPositionGps(String positionGps) {
-            this.positionGps = positionGps;
-        }
-
-        public String getSourceType() {
-            return sourceType;
-        }
-
-        public void setSourceType(String sourceType) {
-            this.sourceType = sourceType;
-        }
-
-        public Long getPrestataireId() {
-            return prestataireId;
-        }
-
-        public void setPrestataireId(Long prestataireId) {
-            this.prestataireId = prestataireId;
-        }
-
-        public String getProfilOffre() {
-            return profilOffre;
-        }
-
-        public void setProfilOffre(String profilOffre) {
-            this.profilOffre = profilOffre;
-        }
-
-        public LocalDateTime getActivation() {
-            return activation;
-        }
-
-        public void setActivation(LocalDateTime activation) {
-            this.activation = activation;
-        }
-
-        public LocalDateTime getExpiration() {
-            return expiration;
-        }
-
-        public void setExpiration(LocalDateTime expiration) {
-            this.expiration = expiration;
-        }
-
-        public String getCommentaire() {
-            return commentaire;
-        }
-
-        public void setCommentaire(String commentaire) {
-            this.commentaire = commentaire;
-        }
-
-        public BigDecimal getPuissanceSignal() {
-            return puissanceSignal;
-        }
-
-        public void setPuissanceSignal(BigDecimal puissanceSignal) {
-            this.puissanceSignal = puissanceSignal;
-        }
+        public String getNom() { return nom; }
+        public void setNom(String nom) { this.nom = nom; }
+        public String getPrenom() { return prenom; }
+        public void setPrenom(String prenom) { this.prenom = prenom; }
+        public String getTelephone() { return telephone; }
+        public void setTelephone(String telephone) { this.telephone = telephone; }
+        public String getMacAdresse() { return macAdresse; }
+        public void setMacAdresse(String macAdresse) { this.macAdresse = macAdresse; }
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public String getPositionGps() { return positionGps; }
+        public void setPositionGps(String positionGps) { this.positionGps = positionGps; }
+        public String getSourceType() { return sourceType; }
+        public void setSourceType(String sourceType) { this.sourceType = sourceType; }
+        public Long getPrestataireId() { return prestataireId; }
+        public void setPrestataireId(Long prestataireId) { this.prestataireId = prestataireId; }
+        public String getProfilOffre() { return profilOffre; }
+        public void setProfilOffre(String profilOffre) { this.profilOffre = profilOffre; }
+        public LocalDateTime getActivation() { return activation; }
+        public void setActivation(LocalDateTime activation) { this.activation = activation; }
+        public LocalDateTime getExpiration() { return expiration; }
+        public void setExpiration(LocalDateTime expiration) { this.expiration = expiration; }
+        public String getCommentaire() { return commentaire; }
+        public void setCommentaire(String commentaire) { this.commentaire = commentaire; }
+        public BigDecimal getPuissanceSignal() { return puissanceSignal; }
+        public void setPuissanceSignal(BigDecimal puissanceSignal) { this.puissanceSignal = puissanceSignal; }
+        public BigDecimal getMontantAbonnement() { return montantAbonnement; }
+        public void setMontantAbonnement(BigDecimal montantAbonnement) { this.montantAbonnement = montantAbonnement; }
+        public BigDecimal getPourcentagePromoteur() { return pourcentagePromoteur; }
+        public void setPourcentagePromoteur(BigDecimal pourcentagePromoteur) { this.pourcentagePromoteur = pourcentagePromoteur; }
+        public BigDecimal getDetteMaterielle() { return detteMaterielle; }
+        public void setDetteMaterielle(BigDecimal detteMaterielle) { this.detteMaterielle = detteMaterielle; }
+        public List<MaterielPrisItem> getMateriels() { return materiels; }
+        public void setMateriels(List<MaterielPrisItem> materiels) { this.materiels = materiels; }
     }
 
     public static class UpdateClientRequest {
@@ -218,78 +191,49 @@ public class ClientController {
         private String positionGps;
         private String sourceType;
         private Long prestataireId;
+        private BigDecimal pourcentagePromoteur;
+        private BigDecimal montantAbonnement;
+        private BigDecimal detteMaterielle;
+        private List<MaterielPrisItem> materiels;
         private BigDecimal puissanceSignal;
 
-        public String getNom() {
-            return nom;
+        public String getNom() { return nom; }
+        public void setNom(String nom) { this.nom = nom; }
+        public String getPrenom() { return prenom; }
+        public void setPrenom(String prenom) { this.prenom = prenom; }
+        public String getTelephone() { return telephone; }
+        public void setTelephone(String telephone) { this.telephone = telephone; }
+        public String getMacAdresse() { return macAdresse; }
+        public void setMacAdresse(String macAdresse) { this.macAdresse = macAdresse; }
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public String getPositionGps() { return positionGps; }
+        public void setPositionGps(String positionGps) { this.positionGps = positionGps; }
+        public String getSourceType() { return sourceType; }
+        public void setSourceType(String sourceType) { this.sourceType = sourceType; }
+        public Long getPrestataireId() { return prestataireId; }
+        public void setPrestataireId(Long prestataireId) { this.prestataireId = prestataireId; }
+        public BigDecimal getPourcentagePromoteur() { return pourcentagePromoteur; }
+        public void setPourcentagePromoteur(BigDecimal pourcentagePromoteur) { this.pourcentagePromoteur = pourcentagePromoteur; }
+        public BigDecimal getMontantAbonnement() { return montantAbonnement; }
+        public void setMontantAbonnement(BigDecimal montantAbonnement) { this.montantAbonnement = montantAbonnement; }
+        public BigDecimal getDetteMaterielle() { return detteMaterielle; }
+        public void setDetteMaterielle(BigDecimal detteMaterielle) { this.detteMaterielle = detteMaterielle; }
+        public List<MaterielPrisItem> getMateriels() { return materiels; }
+        public void setMateriels(List<MaterielPrisItem> materiels) { this.materiels = materiels; }
+        public BigDecimal getPuissanceSignal() { return puissanceSignal; }
+        public void setPuissanceSignal(BigDecimal puissanceSignal) { this.puissanceSignal = puissanceSignal; }
+    }
+
+    public static class RemboursementDetteRequest {
+        private BigDecimal montantVerse;
+
+        public BigDecimal getMontantVerse() {
+            return montantVerse;
         }
 
-        public void setNom(String nom) {
-            this.nom = nom;
-        }
-
-        public String getPrenom() {
-            return prenom;
-        }
-
-        public void setPrenom(String prenom) {
-            this.prenom = prenom;
-        }
-
-        public String getTelephone() {
-            return telephone;
-        }
-
-        public void setTelephone(String telephone) {
-            this.telephone = telephone;
-        }
-
-        public String getMacAdresse() {
-            return macAdresse;
-        }
-
-        public void setMacAdresse(String macAdresse) {
-            this.macAdresse = macAdresse;
-        }
-
-        public String getEmail() {
-            return email;
-        }
-
-        public void setEmail(String email) {
-            this.email = email;
-        }
-
-        public String getPositionGps() {
-            return positionGps;
-        }
-
-        public void setPositionGps(String positionGps) {
-            this.positionGps = positionGps;
-        }
-
-        public String getSourceType() {
-            return sourceType;
-        }
-
-        public void setSourceType(String sourceType) {
-            this.sourceType = sourceType;
-        }
-
-        public Long getPrestataireId() {
-            return prestataireId;
-        }
-
-        public void setPrestataireId(Long prestataireId) {
-            this.prestataireId = prestataireId;
-        }
-
-        public BigDecimal getPuissanceSignal() {
-            return puissanceSignal;
-        }
-
-        public void setPuissanceSignal(BigDecimal puissanceSignal) {
-            this.puissanceSignal = puissanceSignal;
+        public void setMontantVerse(BigDecimal montantVerse) {
+            this.montantVerse = montantVerse;
         }
     }
 
@@ -304,77 +248,24 @@ public class ClientController {
         private String server;
         private Boolean disabled;
 
-        public String getMikrotikId() {
-            return mikrotikId;
-        }
-
-        public void setMikrotikId(String mikrotikId) {
-            this.mikrotikId = mikrotikId;
-        }
-
-        public String getUsername() {
-            return username;
-        }
-
-        public void setUsername(String username) {
-            this.username = username;
-        }
-
-        public String getMacAdresse() {
-            return macAdresse;
-        }
-
-        public void setMacAdresse(String macAdresse) {
-            this.macAdresse = macAdresse;
-        }
-
-        public String getProfilOffre() {
-            return profilOffre;
-        }
-
-        public void setProfilOffre(String profilOffre) {
-            this.profilOffre = profilOffre;
-        }
-
-        public String getEmail() {
-            return email;
-        }
-
-        public void setEmail(String email) {
-            this.email = email;
-        }
-
-        public String getCommentaire() {
-            return commentaire;
-        }
-
-        public void setCommentaire(String commentaire) {
-            this.commentaire = commentaire;
-        }
-
-        public String getIpAddress() {
-            return ipAddress;
-        }
-
-        public void setIpAddress(String ipAddress) {
-            this.ipAddress = ipAddress;
-        }
-
-        public String getServer() {
-            return server;
-        }
-
-        public void setServer(String server) {
-            this.server = server;
-        }
-
-        public Boolean getDisabled() {
-            return disabled;
-        }
-
-        public void setDisabled(Boolean disabled) {
-            this.disabled = disabled;
-        }
+        public String getMikrotikId() { return mikrotikId; }
+        public void setMikrotikId(String mikrotikId) { this.mikrotikId = mikrotikId; }
+        public String getUsername() { return username; }
+        public void setUsername(String username) { this.username = username; }
+        public String getMacAdresse() { return macAdresse; }
+        public void setMacAdresse(String macAdresse) { this.macAdresse = macAdresse; }
+        public String getProfilOffre() { return profilOffre; }
+        public void setProfilOffre(String profilOffre) { this.profilOffre = profilOffre; }
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public String getCommentaire() { return commentaire; }
+        public void setCommentaire(String commentaire) { this.commentaire = commentaire; }
+        public String getIpAddress() { return ipAddress; }
+        public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }
+        public String getServer() { return server; }
+        public void setServer(String server) { this.server = server; }
+        public Boolean getDisabled() { return disabled; }
+        public void setDisabled(Boolean disabled) { this.disabled = disabled; }
     }
 
     @GetMapping("/profiles")
@@ -382,13 +273,11 @@ public class ClientController {
     public ResponseEntity<List<String>> getHotspotProfiles() {
         try {
             List<String> profiles = mikroTikService.getHotspotUserProfiles();
-            System.out.println("Profils MikroTik récupérés (" + profiles.size() + ") : " + profiles);
             if (profiles == null || profiles.isEmpty()) {
                 return ResponseEntity.ok(DEFAULT_PROFILES);
             }
             return ResponseEntity.ok(profiles);
         } catch (Exception e) {
-            System.err.println("Erreur lecture profils MikroTik, repli par défaut : " + e.getMessage());
             return ResponseEntity.ok(DEFAULT_PROFILES);
         }
     }
@@ -398,12 +287,9 @@ public class ClientController {
     public ResponseEntity<?> debugHotspotProfiles() {
         try {
             List<String> profiles = mikroTikService.getHotspotUserProfiles();
-            return ResponseEntity.ok(Map.of(
-                    "count", profiles.size(),
-                    "profiles", profiles));
+            return ResponseEntity.ok(Map.of("count", profiles.size(), "profiles", profiles));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
-                    "error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", e.getMessage()));
         }
     }
 
@@ -441,11 +327,8 @@ public class ClientController {
                     ? new ArrayList<>()
                     : clientRepository.findAllWithAbonnements();
 
-            int createdCount = 0;
-            int updatedCount = 0;
-            int skippedCount = 0;
             Map<String, Object> resultCounts = upsertHotspotUsers(
-                    users, existingClients, preservedMetas, createdCount, updatedCount, skippedCount);
+                    users, existingClients, preservedMetas, 0, 0, 0);
 
             Map<String, Object> summary = new LinkedHashMap<>();
             summary.put("status", "IMPORT_COMPLETED");
@@ -593,8 +476,7 @@ public class ClientController {
                     matched.setDisabled(mtUser.disabled());
                     changed = true;
                 }
-                if ((matched.getEmail() == null || matched.getEmail().isBlank())
-                        && cleanEmail != null
+                if (cleanEmail != null && !cleanEmail.equalsIgnoreCase(matched.getEmail())
                         && !isEmailAlreadyUsed(cleanEmail, matched.getId())) {
                     matched.setEmail(cleanEmail);
                     changed = true;
@@ -606,6 +488,26 @@ public class ClientController {
                     matched.setTelephone(truncate(identity.telephone(), 40));
                     changed = true;
                 }
+
+                if (identity.hasEmailIdentity()) {
+                    String nextNom = truncate(identity.nom(), 120);
+                    String nextPrenom = truncate(sanitizePrenomForOracle(identity.prenom()), 120);
+                    if (nextNom != null && !nextNom.isBlank() && !Objects.equals(matched.getNom(), nextNom)) {
+                        matched.setNom(nextNom);
+                        changed = true;
+                    }
+                    if (!Objects.equals(matched.getPrenom(), nextPrenom)) {
+                        matched.setPrenom(nextPrenom);
+                        changed = true;
+                    }
+                } else if ("MikroTik".equalsIgnoreCase(matched.getPrenom())) {
+                    String nextPrenom = truncate(sanitizePrenomForOracle(identity.prenom()), 120);
+                    if (!Objects.equals(matched.getPrenom(), nextPrenom)) {
+                        matched.setPrenom(nextPrenom);
+                        changed = true;
+                    }
+                }
+
                 if (matched.getSourceType() == null || matched.getSourceType().isBlank()) {
                     matched.setSourceType("PROMOTEUR");
                     changed = true;
@@ -677,7 +579,7 @@ public class ClientController {
 
                 ClientEntity nouveauClient = new ClientEntity();
                 nouveauClient.setNom(truncate(identity.nom(), 120));
-                nouveauClient.setPrenom(truncate(identity.prenom(), 120));
+                nouveauClient.setPrenom(truncate(sanitizePrenomForOracle(identity.prenom()), 120));
                 nouveauClient.setTelephone(truncate(identity.telephone(), 40));
                 nouveauClient.setMacAdresse(cleanMac);
                 nouveauClient.setMikrotikId(cleanMtId);
@@ -906,6 +808,20 @@ public class ClientController {
         try {
             ClientEntity savedClient = clientRepository.save(nouveauClient);
             savedClient.getAbonnements().size();
+
+            AbonnementEntity savedAbo = findDernierAbonnement(savedClient);
+            if ("PRESTATAIRE".equals(resolvedSourceType) && resolvedPrestataireId != null) {
+                appliquerComptabilitePrestataire(
+                        savedClient,
+                        savedAbo,
+                        resolvedPrestataireId,
+                        clientRequest.getMontantAbonnement(),
+                        clientRequest.getPourcentagePromoteur(),
+                        clientRequest.getDetteMaterielle(),
+                        clientRequest.getMateriels());
+            }
+
+            envoyerNotificationBienvenue(savedClient);
             return ResponseEntity.status(HttpStatus.CREATED).body(savedClient);
         } catch (DataIntegrityViolationException ex) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
@@ -969,7 +885,7 @@ public class ClientController {
 
         ClientEntity nouveauClient = new ClientEntity();
         nouveauClient.setNom(truncate(identity.nom(), 120));
-        nouveauClient.setPrenom(truncate(identity.prenom(), 120));
+        nouveauClient.setPrenom(truncate(sanitizePrenomForOracle(identity.prenom()), 120));
         nouveauClient.setTelephone(truncate(identity.telephone(), 40));
         nouveauClient.setMacAdresse(cleanMac);
         nouveauClient.setMikrotikId(cleanMikrotikId);
@@ -1019,6 +935,8 @@ public class ClientController {
 
         return clientRepository.findById(id)
                 .map(existingClient -> {
+                    boolean prestataireAssigneOuModifie = false;
+
                     if (clientRequest.getNom() != null && !clientRequest.getNom().isBlank()) {
                         existingClient.setNom(truncate(clientRequest.getNom().trim(), 120));
                     }
@@ -1046,6 +964,9 @@ public class ClientController {
                         existingClient.setEmail(emailNormalized);
                     }
                     if (clientRequest.getSourceType() != null || clientRequest.getPrestataireId() != null) {
+                        String previousSource = existingClient.getSourceType();
+                        Long previousPrestataireId = existingClient.getPrestataireId();
+
                         String requestedSource = clientRequest.getSourceType() != null
                                 ? clientRequest.getSourceType()
                                 : existingClient.getSourceType();
@@ -1062,15 +983,36 @@ public class ClientController {
                         }
                         existingClient.setSourceType(resolvedSource);
                         existingClient.setPrestataireId(resolvedPrestataire);
+
+                        if ("PRESTATAIRE".equals(resolvedSource) && resolvedPrestataire != null
+                                && (!"PRESTATAIRE".equalsIgnoreCase(previousSource)
+                                        || !Objects.equals(previousPrestataireId, resolvedPrestataire))) {
+                            prestataireAssigneOuModifie = true;
+                        }
                     }
 
                     existingClient.getAbonnements().size();
+                    AbonnementEntity dernierAbo = findDernierAbonnement(existingClient);
 
-                    if (clientRequest.getPuissanceSignal() != null) {
-                        AbonnementEntity dernierAbo = findDernierAbonnement(existingClient);
-                        if (dernierAbo != null) {
-                            dernierAbo.setPuissanceSignal(clientRequest.getPuissanceSignal());
-                            abonnementRepository.save(dernierAbo);
+                    if (clientRequest.getPuissanceSignal() != null && dernierAbo != null) {
+                        dernierAbo.setPuissanceSignal(clientRequest.getPuissanceSignal());
+                        abonnementRepository.save(dernierAbo);
+                    }
+
+                    if (prestataireAssigneOuModifie
+                            || clientRequest.getPourcentagePromoteur() != null
+                            || clientRequest.getDetteMaterielle() != null
+                            || (clientRequest.getMateriels() != null && !clientRequest.getMateriels().isEmpty())) {
+                        if ("PRESTATAIRE".equals(existingClient.getSourceType())
+                                && existingClient.getPrestataireId() != null) {
+                            appliquerComptabilitePrestataire(
+                                    existingClient,
+                                    dernierAbo,
+                                    existingClient.getPrestataireId(),
+                                    clientRequest.getMontantAbonnement(),
+                                    clientRequest.getPourcentagePromoteur(),
+                                    clientRequest.getDetteMaterielle(),
+                                    clientRequest.getMateriels());
                         }
                     }
 
@@ -1084,6 +1026,340 @@ public class ClientController {
                     }
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PostMapping("/{clientId}/prestataire/remboursement-dette")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @Transactional
+    public ResponseEntity<?> rembourserDetteMaterielle(
+            @PathVariable Long clientId,
+            @RequestBody(required = false) RemboursementDetteRequest req) {
+        return clientRepository.findById(clientId)
+                .map(client -> {
+                    Long prestataireId = client.getPrestataireId();
+                    if (prestataireId == null) {
+                        return ResponseEntity.badRequest()
+                                .body(Map.of("message", "Aucun prestataire associé à ce client."));
+                    }
+                    BigDecimal montantVerse = req != null ? req.getMontantVerse() : null;
+                    Map<String, Object> result = appliquerRemboursementDettePrestataire(
+                            client, prestataireId, montantVerse);
+                    return ResponseEntity.ok(result);
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private void appliquerComptabilitePrestataire(
+            ClientEntity client,
+            AbonnementEntity dernierAbo,
+            Long prestataireId,
+            BigDecimal montantAbonnementReq,
+            BigDecimal pourcentagePromoteurReq,
+            BigDecimal detteMaterielleReq,
+            List<MaterielPrisItem> materiels) {
+
+        BigDecimal pourcentagePromoteur = pourcentagePromoteurReq != null
+                ? pourcentagePromoteurReq
+                : extractPourcentageFromPrestataire(prestataireId);
+        if (pourcentagePromoteur == null) {
+            pourcentagePromoteur = BigDecimal.valueOf(50);
+        }
+        pourcentagePromoteur = clampPercentage(pourcentagePromoteur);
+
+        BigDecimal montantAbonnement = montantAbonnementReq != null
+                ? montantAbonnementReq
+                : (dernierAbo != null ? extractMontantFromAbonnement(dernierAbo) : null);
+        if (montantAbonnement == null) {
+            montantAbonnement = resolvePrixProfilParDefaut(
+                    dernierAbo != null ? dernierAbo.getProfilOffre() : null);
+        }
+
+        BigDecimal partPromoteur = montantAbonnement
+                .multiply(pourcentagePromoteur)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal partPrestataireInc = BigDecimal.ZERO;
+
+        BigDecimal detteMaterielleAjout = calculerDetteMaterielle(detteMaterielleReq, materiels);
+
+        if (dernierAbo != null) {
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setMontant", montantAbonnement);
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setMontantPromoteur", partPromoteur);
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setPartPromoteur", partPromoteur);
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setMontantPrestataire", partPrestataireInc);
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setPartPrestataire", partPrestataireInc);
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setPourcentagePromoteur", pourcentagePromoteur);
+            invokeBigDecimalSetterIfPresent(dernierAbo, "setDetteMaterielle", detteMaterielleAjout);
+            abonnementRepository.save(dernierAbo);
+        }
+
+        StringBuilder nomPrHolder = new StringBuilder("Prestataire #" + prestataireId);
+        prestataireRepository.findById(prestataireId).ifPresent(prestataire -> {
+            Object rawNom = invokeGetter(prestataire, "getNom");
+            if (rawNom != null && !rawNom.toString().isBlank()) {
+                nomPrHolder.setLength(0);
+                nomPrHolder.append(rawNom.toString().trim());
+            }
+            BigDecimal detteActuelle = extractDetteActuelle(prestataire);
+            BigDecimal nouvelleDette = detteActuelle.add(detteMaterielleAjout);
+            invokeBigDecimalSetterIfPresent(prestataire, "setDetteMaterielle", nouvelleDette);
+            invokeBigDecimalSetterIfPresent(prestataire, "setDetteMaterielleFcfa", nouvelleDette);
+            invokeBigDecimalSetterIfPresent(prestataire, "setDette", nouvelleDette);
+            invokeBigDecimalSetterIfPresent(prestataire, "setSoldeDette", nouvelleDette);
+            prestataireRepository.save(prestataire);
+        });
+
+        FinanceMaterielController.enregistrerMaterielsClient(
+                client.getId(),
+                prestataireId,
+                nomPrHolder.toString(),
+                materiels,
+                detteMaterielleAjout);
+
+        syncTransactionFinanceRepository(
+                client.getId(),
+                dernierAbo != null ? dernierAbo.getId() : null,
+                prestataireId,
+                pourcentagePromoteur,
+                montantAbonnement,
+                partPromoteur,
+                partPrestataireInc,
+                detteMaterielleAjout);
+    }
+
+    private Map<String, Object> appliquerRemboursementDettePrestataire(
+            ClientEntity client,
+            Long prestataireId,
+            BigDecimal montantVerseReq) {
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("clientId", client.getId());
+        summary.put("prestataireId", prestataireId);
+
+        prestataireRepository.findById(prestataireId).ifPresent(prestataire -> {
+            BigDecimal detteAvant = extractDetteActuelle(prestataire);
+            BigDecimal versement = montantVerseReq != null ? montantVerseReq : detteAvant;
+            if (versement.compareTo(BigDecimal.ZERO) < 0) {
+                versement = BigDecimal.ZERO;
+            }
+            BigDecimal detteApres = detteAvant.subtract(versement);
+            if (detteApres.compareTo(BigDecimal.ZERO) < 0) {
+                detteApres = BigDecimal.ZERO;
+            }
+
+            invokeBigDecimalSetterIfPresent(prestataire, "setDetteMaterielle", detteApres);
+            invokeBigDecimalSetterIfPresent(prestataire, "setDetteMaterielleFcfa", detteApres);
+            invokeBigDecimalSetterIfPresent(prestataire, "setDette", detteApres);
+            invokeBigDecimalSetterIfPresent(prestataire, "setSoldeDette", detteApres);
+            prestataireRepository.save(prestataire);
+
+            summary.put("detteAvant", detteAvant);
+            summary.put("montantVerse", versement);
+            summary.put("detteApres", detteApres);
+            summary.put("detteAnnulee", detteApres.compareTo(BigDecimal.ZERO) == 0);
+        });
+
+        return summary;
+    }
+
+    private BigDecimal calculerDetteMaterielle(BigDecimal detteReq, List<MaterielPrisItem> materiels) {
+        if (materiels != null && !materiels.isEmpty()) {
+            BigDecimal total = BigDecimal.ZERO;
+            for (MaterielPrisItem item : materiels) {
+                if (item == null || item.getPrixUnitaire() == null) {
+                    continue;
+                }
+                int qte = (item.getQuantite() != null && item.getQuantite() > 0) ? item.getQuantite() : 1;
+                total = total.add(item.getPrixUnitaire().multiply(BigDecimal.valueOf(qte)));
+            }
+            if (total.compareTo(BigDecimal.ZERO) > 0) {
+                return total;
+            }
+        }
+        if (detteReq != null && detteReq.compareTo(BigDecimal.ZERO) > 0) {
+            return detteReq;
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private BigDecimal resolvePrixProfilParDefaut(String profilOffre) {
+        if (profilOffre == null) {
+            return BigDecimal.valueOf(10000);
+        }
+        return switch (profilOffre.trim().toLowerCase(Locale.ROOT)) {
+            case "starter" -> BigDecimal.valueOf(10000);
+            default -> BigDecimal.valueOf(10000);
+        };
+    }
+
+    private BigDecimal clampPercentage(BigDecimal pct) {
+        if (pct.compareTo(BigDecimal.ZERO) < 0) {
+            return BigDecimal.ZERO;
+        }
+        if (pct.compareTo(BigDecimal.valueOf(100)) > 0) {
+            return BigDecimal.valueOf(100);
+        }
+        return pct;
+    }
+
+    private BigDecimal extractDetteActuelle(Object prestataire) {
+        for (String getter : List.of("getDetteMaterielle", "getDetteMaterielleFcfa", "getDette", "getSoldeDette")) {
+            try {
+                Method m = prestataire.getClass().getMethod(getter);
+                Object val = m.invoke(prestataire);
+                if (val instanceof BigDecimal bd) {
+                    return bd;
+                }
+                if (val instanceof Number num) {
+                    return BigDecimal.valueOf(num.doubleValue());
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private BigDecimal extractPourcentageFromPrestataire(Long prestataireId) {
+        return prestataireRepository.findById(prestataireId)
+                .map(p -> {
+                    for (String getter : List.of(
+                            "getPourcentagePromoteur", "getPourcentageCommission", "getPourcentage",
+                            "getTauxCommission", "getCommissionPourcentage", "getPartPourcentage")) {
+                        try {
+                            Method m = p.getClass().getMethod(getter);
+                            Object val = m.invoke(p);
+                            if (val instanceof BigDecimal bd) {
+                                return bd;
+                            }
+                            if (val instanceof Number num) {
+                                return BigDecimal.valueOf(num.doubleValue());
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    return null;
+                })
+                .orElse(null);
+    }
+
+    private BigDecimal extractMontantFromAbonnement(AbonnementEntity abo) {
+        for (String getter : List.of(
+                "getMontant", "getMontantTotal", "getPrix", "getTarif", "getMontantPaye")) {
+            try {
+                Method m = abo.getClass().getMethod(getter);
+                Object val = m.invoke(abo);
+                if (val instanceof BigDecimal bd) {
+                    return bd;
+                }
+                if (val instanceof Number num) {
+                    return BigDecimal.valueOf(num.doubleValue());
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private void invokeBigDecimalSetterIfPresent(Object target, String setterName, BigDecimal value) {
+        try {
+            Method m = target.getClass().getMethod(setterName, BigDecimal.class);
+            m.invoke(target, value);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void syncTransactionFinanceRepository(
+            Long clientId,
+            Long abonnementId,
+            Long prestataireId,
+            BigDecimal pourcentagePromoteur,
+            BigDecimal montantAbonnement,
+            BigDecimal partPromoteur,
+            BigDecimal partPrestataireInc,
+            BigDecimal detteMaterielle) {
+        if (applicationContext == null) {
+            return;
+        }
+        for (String beanName : applicationContext.getBeanDefinitionNames()) {
+            String lower = beanName.toLowerCase(Locale.ROOT);
+            if (!lower.contains("transaction") && !lower.contains("finance")) {
+                continue;
+            }
+            Object bean;
+            try {
+                bean = applicationContext.getBean(beanName);
+            } catch (Exception ignored) {
+                continue;
+            }
+            try {
+                Method findAll = bean.getClass().getMethod("findAll");
+                Object rowsObj = findAll.invoke(bean);
+                if (!(rowsObj instanceof Iterable<?> rows)) {
+                    continue;
+                }
+                Object latestTx = null;
+                for (Object row : rows) {
+                    if (matchesClientOrAbonnement(row, clientId, abonnementId)) {
+                        latestTx = row;
+                    }
+                }
+                if (latestTx != null) {
+                    invokeLongSetterIfPresent(latestTx, "setPrestataireId", prestataireId);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setPourcentagePromoteur", pourcentagePromoteur);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setPourcentage", pourcentagePromoteur);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setMontantPromoteur", partPromoteur);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setPartPromoteur", partPromoteur);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setMontantPrestataire", partPrestataireInc);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setPartPrestataire", partPrestataireInc);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setDetteMaterielle", detteMaterielle);
+                    invokeBigDecimalSetterIfPresent(latestTx, "setMontantTotal", montantAbonnement);
+
+                    Method save = bean.getClass().getMethod("save", Object.class);
+                    save.invoke(bean, latestTx);
+                    break;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private boolean matchesClientOrAbonnement(Object row, Long clientId, Long abonnementId) {
+        if (row == null) {
+            return false;
+        }
+        if (abonnementId != null) {
+            Object rowAboId = invokeGetter(row, "getAbonnementId");
+            if (abonnementId.equals(rowAboId)) {
+                return true;
+            }
+        }
+        if (clientId != null) {
+            Object rowClientId = invokeGetter(row, "getClientId");
+            if (clientId.equals(rowClientId)) {
+                return true;
+            }
+            Object clientObj = invokeGetter(row, "getClient");
+            if (clientObj != null && clientId.equals(invokeGetter(clientObj, "getId"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Object invokeGetter(Object target, String getterName) {
+        try {
+            Method m = target.getClass().getMethod(getterName);
+            return m.invoke(target);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void invokeLongSetterIfPresent(Object target, String setterName, Long value) {
+        try {
+            Method m = target.getClass().getMethod(setterName, Long.class);
+            m.invoke(target, value);
+        } catch (Exception ignored) {
+        }
     }
 
     @DeleteMapping("/{id}")
@@ -1177,6 +1453,30 @@ public class ClientController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    private String formatNomPrenomNotification(String nom, String prenom) {
+        String cleanNom = nom != null ? nom.trim() : "";
+        String cleanPrenom = prenom != null ? prenom.trim() : "";
+        if ("-".equals(cleanPrenom)) {
+            cleanPrenom = "";
+        }
+        if (!cleanNom.isEmpty() && !cleanPrenom.isEmpty()) {
+            return cleanNom + " " + cleanPrenom;
+        }
+        return !cleanNom.isEmpty() ? cleanNom : cleanPrenom;
+    }
+
+    private void envoyerNotificationBienvenue(ClientEntity client) {
+        if (client == null || wahaNotificationService == null) {
+            return;
+        }
+        String nomPrenom = formatNomPrenomNotification(client.getNom(), client.getPrenom());
+        AbonnementEntity dernierAbo = findDernierAbonnement(client);
+        String profil = dernierAbo != null ? dernierAbo.getProfilOffre() : null;
+        LocalDateTime expiration = dernierAbo != null ? dernierAbo.getExpiration() : null;
+        wahaNotificationService.sendWelcomeNotification(
+                client.getTelephone(), nomPrenom, profil, expiration);
+    }
+
     private String resolveSourceType(String rawSourceType, Long prestataireId) {
         if ("PRESTATAIRE".equalsIgnoreCase(rawSourceType)) {
             return "PRESTATAIRE";
@@ -1260,29 +1560,50 @@ public class ClientController {
         return value.substring(0, maxLen);
     }
 
-    private record ParsedIdentity(String nom, String prenom, String telephone) {
+    private String sanitizePrenomForOracle(String prenom) {
+        if (prenom == null || prenom.isBlank()) {
+            return "-";
+        }
+        return prenom.trim();
+    }
+
+    private record ParsedIdentity(String nom, String prenom, String telephone, boolean hasEmailIdentity) {
     }
 
     private ParsedIdentity parseIdentityFromFields(String email, String comment, String username, String mac) {
         String extractedPhone = null;
-        String extractedName = null;
+        String extractedEmailIdentity = null;
+        boolean hasEmailIdentity = false;
 
-        if (email != null && email.contains("|")) {
-            String left = email.split("@", 2)[0];
-            String[] parts = left.split("\\|", 2);
-            if (!parts[0].isBlank()) {
-                extractedPhone = parts[0].trim();
-            }
-            if (parts.length > 1 && !parts[1].isBlank()) {
-                extractedName = parts[1].trim();
+        if (email != null && !email.isBlank()) {
+            String beforeAt = email.contains("@") ? email.split("@", 2)[0].trim() : email.trim();
+            if (beforeAt.contains("|")) {
+                String[] parts = beforeAt.split("\\|", 2);
+                if (!parts[0].isBlank()) {
+                    extractedPhone = parts[0].trim();
+                }
+                if (parts.length > 1 && !parts[1].isBlank()) {
+                    extractedEmailIdentity = parts[1].trim();
+                    hasEmailIdentity = true;
+                }
+            } else if (!beforeAt.isBlank()) {
+                extractedEmailIdentity = beforeAt;
+                hasEmailIdentity = true;
             }
         }
 
-        if ((extractedPhone == null || extractedName == null) && comment != null && comment.contains("|")) {
+        String finalNom;
+        String finalPrenom = null;
+
+        if (extractedEmailIdentity != null && !extractedEmailIdentity.isBlank()) {
+            String[] splitNomPrenom = splitNomAndPrenom(extractedEmailIdentity);
+            finalNom = splitNomPrenom[0];
+            finalPrenom = splitNomPrenom[1];
+        } else if (comment != null && comment.contains("|")) {
             String[] parts = comment.split("\\|", 2);
-            if (extractedName == null && parts.length > 1 && !parts[1].isBlank()) {
-                extractedName = parts[1].trim();
-            }
+            finalNom = (parts.length > 1 && !parts[1].isBlank())
+                    ? parts[1].trim()
+                    : ((username != null && !username.isBlank()) ? username.trim() : "Client");
             if (extractedPhone == null) {
                 String beforePipe = parts[0];
                 int dashIdx = beforePipe.lastIndexOf('-');
@@ -1290,17 +1611,30 @@ public class ClientController {
                     extractedPhone = beforePipe.substring(dashIdx + 1).trim();
                 }
             }
+        } else {
+            finalNom = (username != null && !username.isBlank()) ? username.trim() : "Client";
         }
 
-        String finalNom = (extractedName != null && !extractedName.isBlank())
-                ? extractedName
-                : ((username != null && !username.isBlank()) ? username.trim() : "Client");
-        String finalPrenom = "MikroTik";
         String finalPhone = (extractedPhone != null && !extractedPhone.isBlank())
                 ? extractedPhone
                 : ((mac != null && !mac.isBlank()) ? mac.replace(":", "") : "0");
 
-        return new ParsedIdentity(finalNom, finalPrenom, finalPhone);
+        return new ParsedIdentity(finalNom, finalPrenom, finalPhone, hasEmailIdentity);
+    }
+
+    private String[] splitNomAndPrenom(String rawIdentity) {
+        String trimmed = rawIdentity.trim();
+        for (String sep : List.of("_", "-")) {
+            int idx = trimmed.indexOf(sep);
+            if (idx > 0 && idx < trimmed.length() - 1) {
+                String nomAvantSeparateur = trimmed.substring(0, idx).trim();
+                String prenomApresSeparateur = trimmed.substring(idx + 1).trim();
+                if (!nomAvantSeparateur.isEmpty() && !prenomApresSeparateur.isEmpty()) {
+                    return new String[] { nomAvantSeparateur, prenomApresSeparateur };
+                }
+            }
+        }
+        return new String[] { trimmed, null };
     }
 
     private String normalizeProfilOffre(String profil) {

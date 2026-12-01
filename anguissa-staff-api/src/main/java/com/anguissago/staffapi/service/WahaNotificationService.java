@@ -43,28 +43,59 @@ public class WahaNotificationService {
         return digits;
     }
 
+    public boolean sendWelcomeNotification(
+            String telephone,
+            String clientName,
+            String profilOffre,
+            LocalDateTime expiration) {
+        String dateFormatted = expiration != null
+                ? expiration.format(DISPLAY_FORMAT)
+                : "";
+        String offreLabel = (profilOffre != null && !profilOffre.isBlank()) ? profilOffre.trim() : "Internet";
+        String greetingName = formatGreetingName(clientName);
+
+        String message = "Bonjour " + greetingName + ",\n"
+                + "Bienvenue chez *Anguissa_Go* ! Votre abonnement (*" + offreLabel + "*) a bien été activé.\n"
+                + "Date d'expiration : *" + dateFormatted + "*.\n\n"
+                + "Merci pour votre confiance !\n\n"
+                + "#L'équipe_Anguissa_Go";
+
+        return postTextMessage(telephone, message);
+    }
+
     public boolean sendRenewalConfirmation(
             String telephone,
             String clientName,
             String profilOffre,
             LocalDateTime nouvelleExpiration) {
+        String dateFormatted = nouvelleExpiration != null
+                ? nouvelleExpiration.format(DISPLAY_FORMAT)
+                : "";
+        String offreLabel = (profilOffre != null && !profilOffre.isBlank()) ? profilOffre.trim() : "Internet";
+        String greetingName = formatGreetingName(clientName);
+
+        String message = "Bonjour " + greetingName + ",\n"
+                + "Votre abonnement *Anguissa_Go* (" + offreLabel + ") a bien été prolongé de *30 jours*.\n"
+                + "Nouvelle date d'expiration : *" + dateFormatted + "*.\n\n"
+                + "Merci pour votre confiance !\n\n"
+                + "#L'équipe_Anguissa_Go";
+
+        return postTextMessage(telephone, message);
+    }
+
+    private String formatGreetingName(String clientName) {
+        if (clientName == null || clientName.isBlank()) {
+            return "Cher client";
+        }
+        return "Mme/Mr " + clientName.trim();
+    }
+
+    private boolean postTextMessage(String telephone, String message) {
         String chatId = formatChatId(telephone);
         if (chatId == null) {
             System.err.println("WAHA : numéro de téléphone invalide ou manquant (" + telephone + ").");
             return false;
         }
-
-        String dateFormatted = nouvelleExpiration != null
-                ? nouvelleExpiration.format(DISPLAY_FORMAT)
-                : "";
-        String offreLabel = (profilOffre != null && !profilOffre.isBlank()) ? profilOffre.trim() : "Internet";
-
-        String message = "Bonjour " + (clientName != null && !clientName.isBlank() ? "Mme/Mr " + clientName.trim() : "Cher client")
-                + ",\n"
-                + "Votre abonnement *Anguissa_Go* (" + offreLabel + ") a bien été prolongé de *30 jours*.\n"
-                + "Nouvelle date d'expiration : *" + dateFormatted + "*.\n\n"
-                + "Merci pour votre confiance !\n\n"
-                + "#L'équipe_Anguissa_Go";
 
         String base = wahaApiUrl.endsWith("/")
                 ? wahaApiUrl.substring(0, wahaApiUrl.length() - 1)

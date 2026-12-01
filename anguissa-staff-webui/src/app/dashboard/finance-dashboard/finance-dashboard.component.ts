@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subject, Subscription, catchError, concatMap, finalize, forkJoin, of, tap, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ClientAbonnementService } from '../../services/client-abonnement.service';
+import { FinanceEventService } from '../../services/finance-event.service';
 
 export type VueFinanceType = 'partenaires' | 'etat-mensuel';
 
@@ -20,7 +21,22 @@ export interface Prestataire {
   nom: string;
   telephone?: string;
   pourcentageCommission: number;
+  detteMaterielleFcfa?: number;
   actif?: boolean;
+}
+
+export interface MaterielPrisLigne {
+  id?: number;
+  clientId?: number | null;
+  prestataireId: number | null;
+  prestataireNom?: string;
+  moisComptable?: string;
+  designation: string;
+  quantite: number;
+  prixUnitaireFcfa: number;
+  totalFcfa: number;
+  rembourse?: boolean;
+  datePrise?: string;
 }
 
 export interface ResumePrestataireMensuel {
@@ -32,6 +48,7 @@ export interface ResumePrestataireMensuel {
   partPrestataireFcfa: number;
   montantVerseFcfa?: number;
   resteAPayerFcfa?: number;
+  detteMaterielleFcfa?: number;
   partPromoteurFcfa: number;
 }
 
@@ -100,11 +117,15 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private readonly location = inject(Location);
   private readonly route = inject(ActivatedRoute);
   private readonly clientAbonnementService = inject(ClientAbonnementService);
+  private readonly financeEventService = inject(FinanceEventService);
   private readonly baseUrl = `${environment.apiUrl}/finance`;
   private readonly refreshTrigger$ = new Subject<void>();
+
   private routeSub: Subscription | null = null;
   private refreshSub: Subscription | null = null;
   private chargementSub: Subscription | null = null;
+  private serviceMaterielSub: Subscription | null = null;
+  private serviceFinanceSub: Subscription | null = null;
   private notificationTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private vueRouteInitialisee = false;
 
@@ -122,6 +143,11 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     this.declencherActualisationResume();
   };
 
+  private readonly onMaterielRefreshEvent = (): void => {
+    this.requeteMateriels().subscribe();
+    this.requetePrestataires().subscribe();
+  };
+
   vueActive: VueFinanceType = 'partenaires';
 
   moisSelectionne = new Date().toISOString().slice(0, 7);
@@ -130,7 +156,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   totalOperationsAffiche = 0;
   montantBrutAfficheFcfa = 0;
   mouvements: MouvementFinanceMensuel[] = [];
-  filtreBeneficiaireJournal: string = 'TOUS';
+  filtreBeneficiaireJournal = 'TOUS';
   pageMouvements = 0;
   taillePageMouvements = 200;
   totalMouvements = 0;
@@ -140,11 +166,22 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   prestataires: Prestataire[] = [];
   historiqueTransits: TransitPartenaireHistorique[] = [];
   prestataireFiltreHistoriqueId: number | null = null;
+  chargementHistoriqueTransits = false;
   savingTransitPrestataireId: number | null = null;
   savingPourcentageId: number | null = null;
   chargementEnCours = false;
 
+  prestataireSelectionneMaterielId: number | null = null;
+  nouveauMateriel = {
+    designation: 'Modem / ONU',
+    quantite: 1,
+    prixUnitaireFcfa: 10000,
+  };
+  lignesMaterielPrestataire: MaterielPrisLigne[] = [];
+  savingRemboursementMateriel = false;
+
   private readonly ajustementsDrafts = new Map<number, AjustementDraft>();
+  private readonly tauxDraftsLigne = new Map<number, number>();
   private apercuPartenaires: ResumePrestataireMensuel[] = [];
   private mouvementsBrutsMois: MouvementFinanceMensuel[] = [];
   private tousMouvementsMois: MouvementFinanceMensuel[] = [];
@@ -165,6 +202,15 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('focus', this.onWindowFocus);
     window.addEventListener('finance:refresh', this.onFinanceRefreshEvent);
+    window.addEventListener('finance:materiel-refresh', this.onMaterielRefreshEvent);
+
+    this.serviceMaterielSub = this.financeEventService.materielRefresh$.subscribe(() => {
+      this.onMaterielRefreshEvent();
+    });
+
+    this.serviceFinanceSub = this.financeEventService.financeRefresh$.subscribe(() => {
+      this.onFinanceRefreshEvent();
+    });
 
     this.routeSub = this.route.queryParamMap.subscribe((params) => {
       const vuePrecedente = this.vueActive;
@@ -202,9 +248,12 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('focus', this.onWindowFocus);
     window.removeEventListener('finance:refresh', this.onFinanceRefreshEvent);
+    window.removeEventListener('finance:materiel-refresh', this.onMaterielRefreshEvent);
     this.routeSub?.unsubscribe();
     this.refreshSub?.unsubscribe();
     this.chargementSub?.unsubscribe();
+    this.serviceMaterielSub?.unsubscribe();
+    this.serviceFinanceSub?.unsubscribe();
     this.refreshTrigger$.complete();
     if (this.notificationTimeoutId) {
       clearTimeout(this.notificationTimeoutId);
@@ -239,16 +288,166 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Montant maximal que le promoteur peut avancer au prestataire = ce qu'il lui doit actuellement.
-   * Les versements venant du prestataire n'ont aucune limite supérieure.
-   */
   getMontantMaxAvancePromoteur(p: ResumePrestataireMensuel): number {
     return Math.max(0, Number(p.partPrestataireFcfa ?? 0));
   }
 
   getResteAPayer(p: ResumePrestataireMensuel): number {
     return Number(p.partPrestataireFcfa ?? 0);
+  }
+
+  getLignesMaterielAffichees(): MaterielPrisLigne[] {
+    if (!this.prestataireSelectionneMaterielId) {
+      return this.lignesMaterielPrestataire;
+    }
+    return this.lignesMaterielPrestataire.filter(
+      (l) => Number(l.prestataireId) === Number(this.prestataireSelectionneMaterielId)
+    );
+  }
+
+  getTotalDetteMaterielleAffichee(): number {
+    return this.getLignesMaterielAffichees()
+      .filter((l) => !l.rembourse)
+      .reduce((sum, l) => sum + Number(l.totalFcfa ?? 0), 0);
+  }
+
+  ajouterMaterielPrestataire(): void {
+    const designation = (this.nouveauMateriel.designation ?? '').trim();
+    const quantite = Math.max(1, Number(this.nouveauMateriel.quantite ?? 1));
+    const prixUnitaire = Math.max(0, Number(this.nouveauMateriel.prixUnitaireFcfa ?? 0));
+
+    if (!designation || prixUnitaire <= 0) {
+      this.notifier('Indiquez la désignation et un prix unitaire supérieur à 0.', true);
+      return;
+    }
+
+    const prId =
+      this.prestataireSelectionneMaterielId ??
+      (this.prestataires[0]?.id ? Number(this.prestataires[0].id) : null);
+
+    if (!prId) {
+      this.notifier('Sélectionnez un prestataire avant d’ajouter du matériel.', true);
+      return;
+    }
+
+    const totalFcfa = quantite * prixUnitaire;
+    const ligneTemp: MaterielPrisLigne = {
+      prestataireId: prId,
+      prestataireNom: this.getNomPrestataire(prId),
+      moisComptable: this.moisSelectionne,
+      designation,
+      quantite,
+      prixUnitaireFcfa: prixUnitaire,
+      totalFcfa,
+      rembourse: false,
+      datePrise: new Date().toISOString(),
+    };
+
+    this.lignesMaterielPrestataire = [ligneTemp, ...this.lignesMaterielPrestataire];
+    this.ajusterDetteLocalePrestataire(prId, totalFcfa);
+
+    this.http
+      .post<MaterielPrisLigne>(`${this.baseUrl}/materiels`, ligneTemp)
+      .pipe(
+        timeout(6000),
+        catchError(() => of(null))
+      )
+      .subscribe((saved) => {
+        if (saved?.id != null) {
+          this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.map((item) =>
+            item === ligneTemp ? { ...item, id: saved.id } : item
+          );
+        }
+      });
+
+    this.notifier(
+      `${designation} (${this.fmt(totalFcfa)} FCFA) ajouté en dette matérielle pour ${this.getNomPrestataire(prId)}.`,
+      false
+    );
+  }
+
+  supprimerLigneMateriel(ligne: MaterielPrisLigne): void {
+    const montant = Number(ligne.totalFcfa ?? 0);
+    if (!ligne.rembourse && ligne.prestataireId) {
+      this.ajusterDetteLocalePrestataire(ligne.prestataireId, -montant);
+    }
+    this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.filter((item) => item !== ligne);
+
+    if (ligne.id != null) {
+      this.http
+        .delete(`${this.baseUrl}/materiels/${ligne.id}`)
+        .pipe(
+          timeout(6000),
+          catchError(() => {
+            this.notifier('Erreur lors de la suppression du matériel côté serveur.', true);
+            this.requeteMateriels().subscribe();
+            return of(null);
+          })
+        )
+        .subscribe((res) => {
+          if (res) {
+            this.notifier(`${ligne.designation} retiré avec succès.`, false);
+            this.requeteMateriels().subscribe();
+            this.requetePrestataires().subscribe();
+          }
+        });
+    }
+  }
+
+  rembourserDetteMaterielle(): void {
+    const prId =
+      this.prestataireSelectionneMaterielId ??
+      (this.lignesMaterielPrestataire.find((l) => !l.rembourse && l.prestataireId)?.prestataireId ?? null);
+
+    if (!prId) {
+      this.notifier('Aucun prestataire sélectionné pour le remboursement.', true);
+      return;
+    }
+
+    const montantRembourse = this.lignesMaterielPrestataire
+      .filter((l) => !l.rembourse && Number(l.prestataireId) === Number(prId))
+      .reduce((sum, l) => sum + Number(l.totalFcfa ?? 0), 0);
+
+    if (montantRembourse <= 0) {
+      this.notifier('Aucune dette matérielle à rembourser pour ce prestataire.', true);
+      return;
+    }
+
+    this.savingRemboursementMateriel = true;
+    this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.map((l) =>
+      !l.rembourse && Number(l.prestataireId) === Number(prId) ? { ...l, rembourse: true } : l
+    );
+    this.ajusterDetteLocalePrestataire(prId, -montantRembourse);
+
+    this.http
+      .post(`${this.baseUrl}/prestataires/${prId}/rembourser-dette`, {
+        montantVerse: montantRembourse,
+        moisComptable: this.moisSelectionne,
+      })
+      .pipe(
+        timeout(6000),
+        catchError(() => of(null)),
+        finalize(() => {
+          this.savingRemboursementMateriel = false;
+        })
+      )
+      .subscribe(() => {
+        this.notifier(
+          `Dette matérielle de ${this.fmt(montantRembourse)} FCFA remboursée par ${this.getNomPrestataire(prId)}.`,
+          false
+        );
+        this.chargerTout();
+      });
+  }
+
+  private ajusterDetteLocalePrestataire(prestataireId: number, delta: number): void {
+    this.apercuPartenaires = this.apercuPartenaires.map((p) => {
+      if (Number(p.prestataireId) !== Number(prestataireId)) {
+        return p;
+      }
+      const nextDette = Math.max(0, Number(p.detteMaterielleFcfa ?? 0) + delta);
+      return { ...p, detteMaterielleFcfa: nextDette };
+    });
   }
 
   private determinerBeneficiaire(m: MouvementFinanceMensuel): string {
@@ -304,12 +503,30 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       partPrestataireFcfa: partDue,
       montantVerseFcfa: dejaVerse,
       resteAPayerFcfa: partDue,
+      detteMaterielleFcfa: Number(p.detteMaterielleFcfa ?? 0),
       partPromoteurFcfa: Number(p.partPromoteurFcfa ?? 0),
     };
   }
 
   getApercuPartenaires(): ResumePrestataireMensuel[] {
     return this.apercuPartenaires;
+  }
+
+  getTauxDraftLigne(p: ResumePrestataireMensuel): number {
+    const id = Number(p.prestataireId);
+    return this.tauxDraftsLigne.has(id)
+      ? this.tauxDraftsLigne.get(id)!
+      : Number(p.tauxCommission ?? 0);
+  }
+
+  setTauxDraftLigne(prestataireId: number, valeur: number | string): void {
+    const num = Number(String(valeur ?? '').replace(',', '.').trim());
+    this.tauxDraftsLigne.set(Number(prestataireId), Number.isNaN(num) ? 0 : num);
+  }
+
+  onPourcentagePrestataireChange(pr: Prestataire, valeur: number | string): void {
+    const num = Number(String(valeur ?? '').replace(',', '.').trim());
+    pr.pourcentageCommission = Number.isNaN(num) ? 0 : num;
   }
 
   getOptionsBeneficiairesJournal(): string[] {
@@ -356,6 +573,9 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       if (prId <= 0) {
         continue;
       }
+      if (!this.prestataireSelectionneMaterielId) {
+        this.prestataireSelectionneMaterielId = prId;
+      }
       const taux = Number(pr.pourcentageCommission ?? 0);
       tauxParId.set(prId, taux);
       resumeMap.set(prId, {
@@ -367,6 +587,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         partPrestataireFcfa: 0,
         montantVerseFcfa: 0,
         resteAPayerFcfa: 0,
+        detteMaterielleFcfa: Number(pr.detteMaterielleFcfa ?? 0),
         partPromoteurFcfa: 0,
       });
     }
@@ -391,9 +612,14 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       (h) => !h.moisComptable || h.moisComptable === this.moisSelectionne
     );
 
-    this.apercuPartenaires = Array.from(resumeMap.values()).map((l) =>
-      this.normaliserLignePrestataire(l)
-    );
+    this.apercuPartenaires = Array.from(resumeMap.values()).map((l) => {
+      const normalise = this.normaliserLignePrestataire(l);
+      if (!this.tauxDraftsLigne.has(normalise.prestataireId)) {
+        this.tauxDraftsLigne.set(normalise.prestataireId, normalise.tauxCommission);
+      }
+      return normalise;
+    });
+
     this.partPromoteurAfficheFcfa = Number(this.resume?.partPromoteurTotalFcfa ?? 0);
     this.montantBrutAfficheFcfa = Number(this.resume?.montantBrutTotalFcfa ?? 0);
 
@@ -457,6 +683,18 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     return mouvement.id;
   }
 
+  trackByTransitId(index: number, item: TransitPartenaireHistorique): number | string {
+    return item.id ?? `${item.prestataireId}-${item.dateOperation}-${index}`;
+  }
+
+  trackByTarif(index: number, tarif: PackageTarif): number | string {
+    return tarif.id ?? tarif.profilOffre ?? index;
+  }
+
+  trackByMateriel(index: number, item: MaterielPrisLigne): number | string {
+    return item.id ?? `${item.prestataireId}-${item.designation}-${index}`;
+  }
+
   getTotalPartDuePartenaires(): number {
     return this.getApercuPartenaires().reduce(
       (acc, p) => acc + Number(p.partPrestataireFcfa ?? 0),
@@ -486,6 +724,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       resume: this.requeteResumeMensuel(),
       tarifs: this.requeteTarifs(),
       prestataires: this.requetePrestataires(),
+      materiels: this.requeteMateriels(),
       transits: this.requeteHistoriqueTransits(),
       pageMvt: this.requetePageMouvements(0),
     })
@@ -497,6 +736,30 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       .subscribe(() => {
         this.reconstruireVueMensuelle();
       });
+  }
+
+  private requeteMateriels() {
+    return this.http
+      .get<MaterielPrisLigne[]>(`${this.baseUrl}/materiels`, {
+        params: { mois: this.moisSelectionne },
+      })
+      .pipe(
+        timeout(6000),
+        tap((liste) => {
+          if (Array.isArray(liste)) {
+            this.lignesMaterielPrestataire = liste.map((item) => ({
+              ...item,
+              quantite: Number(item.quantite ?? 1),
+              prixUnitaireFcfa: Number(item.prixUnitaireFcfa ?? 0),
+              totalFcfa: Number(
+                item.totalFcfa ?? Number(item.quantite ?? 1) * Number(item.prixUnitaireFcfa ?? 0)
+              ),
+              rembourse: Boolean(item.rembourse),
+            }));
+          }
+        }),
+        catchError(() => of([] as MaterielPrisLigne[]))
+      );
   }
 
   private requetePageMouvements(page: number) {
@@ -584,10 +847,17 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       timeout(6000),
       tap((data) => {
         this.prestataires = Array.isArray(data)
-          ? data.map((pr) => ({
-              ...pr,
-              pourcentageCommission: Number(pr.pourcentageCommission ?? 0),
-            }))
+          ? data.map((pr) => {
+              const pct = Number(pr.pourcentageCommission ?? 0);
+              if (pr.id != null) {
+                this.tauxDraftsLigne.set(Number(pr.id), pct);
+              }
+              return {
+                ...pr,
+                pourcentageCommission: pct,
+                detteMaterielleFcfa: Number(pr.detteMaterielleFcfa ?? 0),
+              };
+            })
           : [];
         this.reconstruireVueMensuelle();
       }),
@@ -622,6 +892,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   private requeteHistoriqueTransits() {
+    this.chargementHistoriqueTransits = true;
     return this.http
       .get<TransitPartenaireHistorique[]>(`${this.baseUrl}/transits`, {
         params: { mois: this.moisSelectionne },
@@ -637,6 +908,9 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         catchError((err) => {
           console.error('[Finance] Erreur GET /finance/transits:', err);
           return of([] as TransitPartenaireHistorique[]);
+        }),
+        finalize(() => {
+          this.chargementHistoriqueTransits = false;
         })
       );
   }
@@ -786,8 +1060,10 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       this.notifier('Le pourcentage doit être compris entre 0 et 100 %.', true);
       return;
     }
-    pr.pourcentageCommission = pct;
-    this.mettreAJourPrestataire(pr);
+    this.mettreAJourPrestataire({
+      ...pr,
+      pourcentageCommission: pct,
+    });
   }
 
   mettreAJourPrestataire(pr: Prestataire): void {
@@ -819,6 +1095,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         if (!res) {
           return;
         }
+        this.tauxDraftsLigne.set(Number(pr.id), pct);
         this.notifier(
           `Commission de ${pr.nom} enregistrée en base (${pct} %).`,
           false
@@ -851,8 +1128,6 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Aucune limite haute sur les entrées d'argent venant du prestataire (VERSEMENT).
-    // Seule l'avance du promoteur est limitée au maximum à ce qu'il doit au prestataire.
     if (draft.typeMouvement === 'AVANCE') {
       const maxAvance = this.getMontantMaxAvancePromoteur(p);
       if (valeurSaisie > maxAvance) {
@@ -922,8 +1197,24 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       });
   }
 
-  selectionnerPrestataireHistorique(prestataireId: number | null): void {
-    this.prestataireFiltreHistoriqueId = prestataireId;
+  selectionnerPrestataireHistorique(
+    prestataireId: number | null,
+    scrollVersHistorique = false
+  ): void {
+    this.prestataireFiltreHistoriqueId =
+      prestataireId !== null && prestataireId !== undefined ? Number(prestataireId) : null;
+
+    if (this.historiqueTransits.length === 0) {
+      this.requeteHistoriqueTransits().subscribe();
+    }
+
+    if (scrollVersHistorique) {
+      setTimeout(() => {
+        document
+          .getElementById('historiqueTransitsSection')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 50);
+    }
   }
 
   getHistoriqueFiltre(): TransitPartenaireHistorique[] {
@@ -933,7 +1224,9 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     if (this.prestataireFiltreHistoriqueId === null) {
       return parMois;
     }
-    return parMois.filter((h) => Number(h.prestataireId) === Number(this.prestataireFiltreHistoriqueId));
+    return parMois.filter(
+      (h) => Number(h.prestataireId) === Number(this.prestataireFiltreHistoriqueId)
+    );
   }
 
   getNomPrestataire(prestataireId: number): string {
