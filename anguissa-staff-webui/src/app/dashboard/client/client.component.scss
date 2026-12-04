@@ -515,6 +515,10 @@
   z-index: 1100;
 }
 
+.renewal-modal-backdrop {
+  z-index: 1150;
+}
+
 .modal-card {
   background: #fff;
   padding: 20px;
@@ -546,6 +550,27 @@
     border: 1px solid #cbd5e1;
     border-radius: 6px;
     font-weight: 400;
+  }
+}
+
+.renewal-summary-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 8px;
+  font-size: 0.88rem;
+  color: #0f172a;
+
+  .renewal-promoter-share {
+    color: #166534;
+    font-weight: 700;
+  }
+
+  small {
+    color: #475569;
+    display: block;
+    margin-top: 6px;
   }
 }
 

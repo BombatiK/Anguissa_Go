@@ -193,7 +193,7 @@
                       type="button"
                       class="btn btn-sm btn-renew"
                       [disabled]="!getDernierAbonnement(client)?.id || renewingAboId === getDernierAbonnement(client)?.id"
-                      (click)="renouvelerPlus30Jours(client, getDernierAbonnement(client))"
+                      (click)="ouvrirPopupRenouvellement(client, getDernierAbonnement(client))"
                     >
                       {{ renewingAboId === getDernierAbonnement(client)?.id ? '...' : 'Renew' }}
                     </button>
@@ -327,6 +327,63 @@
         </tr>
       </tbody>
     </table>
+  </div>
+
+  <!-- Popup de sélection de l'origine du virement au renouvellement -->
+  <div class="modal-backdrop renewal-modal-backdrop" *ngIf="renewalModal.visible" (click)="fermerPopupRenouvellement()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <h2>Renouvellement (+30 jours)</h2>
+
+      <p style="margin: 0 0 10px; font-size: 0.9rem;">
+        <strong>Client :</strong> {{ renewalModal.client?.nom }} {{ renewalModal.client?.prenom }}
+        <span *ngIf="renewalModal.abonnement?.profilOffre">
+          — <strong>Offre :</strong> {{ renewalModal.abonnement?.profilOffre }}
+        </span>
+      </p>
+
+      <label>
+        Origine du virement / encaissement *
+        <select
+          name="modeEncaissementSelect"
+          [(ngModel)]="renewalModal.modeEncaissement"
+          (ngModelChange)="onModeEncaissementChange($event)"
+        >
+          <option value="VIREMENT_CLIENT">Virement venant du client (totalité au promoteur)</option>
+          <option value="VIREMENT_PRESTATAIRE">Virement venant du prestataire (part promoteur uniquement)</option>
+        </select>
+      </label>
+
+      <div *ngIf="renewalModal.modeEncaissement === 'VIREMENT_PRESTATAIRE'" class="renewal-summary-box">
+        <div style="margin-bottom: 4px;">
+          <strong>Montant du package :</strong> {{ renewalModal.montantPackage }} FCFA
+        </div>
+        <div style="margin-bottom: 4px;">
+          <strong>Pourcentage prestataire enregistré :</strong> {{ renewalModal.tauxCommission }} %
+        </div>
+        <div class="renewal-promoter-share">
+          <strong>Montant réservé au promoteur :</strong> {{ renewalModal.partPromoteurFcfa }} FCFA
+        </div>
+        <small>
+          Le prestataire encaisse chez le client (et garde sa part selon le pourcentage) et reverse uniquement la part du promoteur (aucune part prestataire enregistrée).
+        </small>
+      </div>
+
+      <div *ngIf="renewalModal.modeEncaissement === 'VIREMENT_CLIENT'" class="renewal-summary-box">
+        <div style="margin-bottom: 4px;">
+          <strong>Montant du package :</strong> {{ renewalModal.montantPackage }} FCFA
+        </div>
+        <small>
+          Le client transfère la totalité au promoteur ; le reversement éventuel au prestataire se fera ensuite.
+        </small>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" (click)="fermerPopupRenouvellement()">Annuler</button>
+        <button type="button" class="btn btn-primary" (click)="confirmerRenouvellement()">
+          Confirmer le renouvellement
+        </button>
+      </div>
+    </div>
   </div>
 
   <div class="modal-backdrop" *ngIf="showGpsModal && selectedGpsClient" (click)="fermerPopupGps()">

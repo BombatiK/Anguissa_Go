@@ -31,10 +31,33 @@ export interface PrestataireOption {
   actif?: boolean;
 }
 
-type ClientWithMeta = Client & Record<string, unknown> & {
-  actif?: boolean;
-  prestataireNom?: string | null;
-};
+export type ModeEncaissementRenouvellement = 'VIREMENT_CLIENT' | 'VIREMENT_PRESTATAIRE';
+
+export interface RenewalModalState {
+  visible: boolean;
+  client: Client | null;
+  abonnement: Abonnement | null;
+  estClientPrestataire: boolean;
+  modeEncaissement: ModeEncaissementRenouvellement;
+  montantPackage: number;
+  tauxCommission: number;
+  partPromoteurFcfa: number;
+  partPrestataireFcfa: number;
+}
+
+type ClientWithMeta = Client &
+  Record<string, unknown> & {
+    actif?: boolean;
+    prestataireNom?: string | null;
+    prestataire?: {
+      id?: number | string;
+      nom?: string;
+      pourcentageCommission?: number;
+      commission?: number;
+      tauxCommission?: number;
+      pourcentage?: number;
+    } | null;
+  };
 
 type ClientsApiResponse =
   | Client[]
@@ -53,6 +76,11 @@ type CreateClientAvecMaterielPayload = CreateClientPayload & {
   detteMaterielle?: number | null;
   materiels?: MaterielClientPayload[];
 };
+
+interface PackageTarifItem {
+  profilOffre?: string;
+  montantFcfa?: number;
+}
 
 @Component({
   selector: 'app-client-dashboard',
@@ -97,6 +125,19 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
   offresDisponibles: string[] = [];
   prestatairesDisponibles: PrestataireOption[] = [];
+  private tarifsCache: PackageTarifItem[] = [];
+
+  renewalModal: RenewalModalState = {
+    visible: false,
+    client: null,
+    abonnement: null,
+    estClientPrestataire: false,
+    modeEncaissement: 'VIREMENT_CLIENT',
+    montantPackage: 0,
+    tauxCommission: 0,
+    partPromoteurFcfa: 0,
+    partPrestataireFcfa: 0,
+  };
 
   showNewClientModal = false;
   nouveauClientProfilOffre = '';
@@ -157,6 +198,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.verifierRoleAdmin();
     this.chargerProfilsOffres();
     this.chargerPrestatairesActifs();
+    this.chargerTarifsCache();
     this.chargerClients();
   }
 
@@ -237,7 +279,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (this.showMapPicker) {
+    if (this.renewalModal.visible) {
+      this.fermerPopupRenouvellement();
+    } else if (this.showMapPicker) {
       this.fermerSelecteurCarte();
     } else if (this.showGpsModal) {
       this.fermerPopupGps();
@@ -290,10 +334,53 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
+  private extraireTauxDepuisObjet(raw: Record<string, unknown>): number {
+    const tauxRaw =
+      raw['pourcentageCommission'] ??
+      raw['pourcentage_commission'] ??
+      raw['commission'] ??
+      raw['tauxCommission'] ??
+      raw['taux_commission'] ??
+      raw['pourcentage'] ??
+      raw['taux'] ??
+      0;
+    const tauxNum = Number(String(tauxRaw).replace('%', '').replace(',', '.').trim());
+    return Number.isNaN(tauxNum) ? 0 : tauxNum;
+  }
+
+  private normaliserPrestataire(raw: Record<string, unknown>): PrestataireOption {
+    const idNum = Number(raw['id'] ?? raw['prestataireId'] ?? raw['prestataire_id'] ?? 0);
+    const nomStr = String(raw['nom'] ?? raw['name'] ?? raw['libelle'] ?? '').trim();
+    const tauxNum = this.extraireTauxDepuisObjet(raw);
+    const actifVal = raw['actif'];
+
+    return {
+      id: Number.isNaN(idNum) ? 0 : idNum,
+      nom: nomStr,
+      pourcentageCommission: tauxNum,
+      actif: actifVal === false ? false : true,
+    };
+  }
+
   chargerPrestatairesActifs(): void {
-    this.http.get<PrestataireOption[]>(`${environment.apiUrl}/finance/prestataires`).subscribe({
-      next: (liste) => {
-        this.prestatairesDisponibles = (liste ?? []).filter((p) => p.actif !== false);
+    this.http.get<unknown>(`${environment.apiUrl}/finance/prestataires`).subscribe({
+      next: (res) => {
+        const listeBrute = Array.isArray(res)
+          ? res
+          : Array.isArray((res as { content?: unknown[] })?.content)
+            ? (res as { content: unknown[] }).content
+            : Array.isArray((res as { data?: unknown[] })?.data)
+              ? (res as { data: unknown[] }).data
+              : [];
+
+        this.prestatairesDisponibles = listeBrute
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item) => this.normaliserPrestataire(item))
+          .filter((p) => p.actif !== false);
+
+        if (this.renewalModal.visible) {
+          this.recalculerRepartitionRenouvellement();
+        }
       },
       error: () => {
         this.prestatairesDisponibles = [];
@@ -301,13 +388,96 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  getLibelleOrigineClient(client: Client): string {
+  private chargerTarifsCache(): void {
+    this.http.get<unknown>(`${environment.apiUrl}/finance/tarifs`).subscribe({
+      next: (res) => {
+        const listeBrute = Array.isArray(res)
+          ? res
+          : Array.isArray((res as { content?: unknown[] })?.content)
+            ? (res as { content: unknown[] }).content
+            : Array.isArray((res as { data?: unknown[] })?.data)
+              ? (res as { data: unknown[] }).data
+              : [];
+
+        this.tarifsCache = listeBrute
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item) => ({
+            profilOffre: String(item['profilOffre'] ?? item['profil_offre'] ?? item['nom'] ?? ''),
+            montantFcfa: Number(
+              String(
+                item['montantFcfa'] ?? item['montant_fcfa'] ?? item['montant'] ?? item['prix'] ?? 0
+              ).replace(',', '.')
+            ),
+          }));
+
+        if (this.renewalModal.visible) {
+          this.recalculerRepartitionRenouvellement();
+        }
+      },
+      error: () => {
+        this.tarifsCache = [];
+      },
+    });
+  }
+
+  private extrairePrestataireId(client: Client | null): number | null {
+    if (!client) {
+      return null;
+    }
     const c = client as ClientWithMeta;
-    if (c.sourceType === 'PRESTATAIRE') {
-      if (c.prestataireNom && c.prestataireNom.trim()) {
-        return `Prestataire : ${c.prestataireNom.trim()}`;
+    const rawId =
+      c.prestataireId ??
+      c['prestataire_id'] ??
+      c['idPrestataire'] ??
+      c.prestataire?.id ??
+      null;
+    if (rawId === null || rawId === undefined || rawId === '') {
+      return null;
+    }
+    const num = Number(rawId);
+    return Number.isNaN(num) || num <= 0 ? null : num;
+  }
+
+  private extrairePrestataireNom(client: Client | null): string | null {
+    if (!client) {
+      return null;
+    }
+    const c = client as ClientWithMeta;
+    const directNom =
+      c.prestataireNom ??
+      c['prestataire_nom'] ??
+      c.prestataire?.nom ??
+      null;
+    if (typeof directNom === 'string' && directNom.trim()) {
+      return directNom
+        .trim()
+        .replace(/^prestataire\s*:\s*/i, '')
+        .trim();
+    }
+    return null;
+  }
+
+  private aUnPrestataireRenseigne(client: Client | null): boolean {
+    if (!client) {
+      return false;
+    }
+    const c = client as ClientWithMeta;
+    const prId = this.extrairePrestataireId(client);
+    const prNom = this.extrairePrestataireNom(client);
+    return prId !== null || Boolean(prNom) || c.sourceType === 'PRESTATAIRE';
+  }
+
+  getLibelleOrigineClient(client: Client): string {
+    if (this.aUnPrestataireRenseigne(client)) {
+      const nomDirect = this.extrairePrestataireNom(client);
+      if (nomDirect) {
+        return `Prestataire : ${nomDirect}`;
       }
-      const found = this.prestatairesDisponibles.find((p) => p.id === c.prestataireId);
+      const prId = this.extrairePrestataireId(client);
+      const found =
+        prId !== null
+          ? this.prestatairesDisponibles.find((p) => Number(p.id) === Number(prId))
+          : undefined;
       return found ? `Prestataire : ${found.nom}` : 'Prestataire';
     }
     return 'Promoteur';
@@ -365,12 +535,18 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.clientService.getClients().subscribe({
       next: (rawData) => {
         const data = this.extraireListeClients(rawData as ClientsApiResponse);
-        this.clients = data.map((c) => ({
-          ...c,
-          sourceType: c.sourceType === 'PRESTATAIRE' ? 'PRESTATAIRE' : 'PROMOTEUR',
-          prestataireId: c.prestataireId ?? null,
-          abonnements: [...(c.abonnements ?? [])],
-        }));
+        this.clients = data.map((c) => {
+          const prId = this.extrairePrestataireId(c);
+          const prNom = this.extrairePrestataireNom(c);
+          const isPr = this.aUnPrestataireRenseigne(c);
+          return {
+            ...c,
+            sourceType: isPr ? 'PRESTATAIRE' : 'PROMOTEUR',
+            prestataireId: prId,
+            prestataireNom: prNom,
+            abonnements: [...(c.abonnements ?? [])],
+          } as Client;
+        });
         this.appliquerFiltres();
         this.loading = false;
       },
@@ -677,7 +853,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.loadingHistoriqueClientId = null;
         this.appliquerFiltres();
         if (showSuccessToast) {
-          this.afficherToast('Historique des abonnements actualisé.', 'success');
+          this.afficherToast("Historique des abonnements actualisé.", 'success');
         }
       },
       error: () => {
@@ -804,23 +980,263 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     return this.getStatutPourAbonnement(abo).cssClass;
   }
 
-  renouvelerPlus30Jours(client: Client, abo: Abonnement | null): void {
+  private trouverTauxPrestataireClient(client: Client | null): number {
+    if (!client) {
+      return 0;
+    }
+    const c = client as ClientWithMeta;
+    const prId = this.extrairePrestataireId(client);
+
+    if (prId !== null) {
+      const pr = this.prestatairesDisponibles.find((p) => Number(p.id) === Number(prId));
+      if (pr && !Number.isNaN(Number(pr.pourcentageCommission))) {
+        return Number(pr.pourcentageCommission);
+      }
+    }
+
+    const prNom = this.extrairePrestataireNom(client);
+    if (prNom) {
+      const prByNom = this.prestatairesDisponibles.find(
+        (p) => p.nom.trim().toLowerCase() === prNom.trim().toLowerCase()
+      );
+      if (prByNom && !Number.isNaN(Number(prByNom.pourcentageCommission))) {
+        return Number(prByNom.pourcentageCommission);
+      }
+    }
+
+    const imbrique = c.prestataire;
+    if (imbrique && typeof imbrique === 'object') {
+      const taux = this.extraireTauxDepuisObjet(imbrique as Record<string, unknown>);
+      if (taux > 0) {
+        return taux;
+      }
+    }
+
+    return 0;
+  }
+
+  private trouverMontantOffreAbonnement(abo: Abonnement | null): number {
+    if (!abo) {
+      return 0;
+    }
+    const aboRecord = abo as unknown as Record<string, unknown>;
+    const directVal =
+      aboRecord['montantPackage'] ??
+      aboRecord['montant_package'] ??
+      aboRecord['montantFcfa'] ??
+      aboRecord['montant_fcfa'] ??
+      aboRecord['montant'];
+    const directNum = Number(String(directVal ?? 0).replace(',', '.'));
+    if (!Number.isNaN(directNum) && directNum > 0) {
+      return directNum;
+    }
+
+    const profil = (abo.profilOffre ?? '').trim().toLowerCase();
+    if (!profil) {
+      return 0;
+    }
+    const match = this.tarifsCache.find(
+      (t) => (t.profilOffre ?? '').trim().toLowerCase() === profil
+    );
+    const tarifNum = Number(String(match?.montantFcfa ?? 0).replace(',', '.'));
+    return Number.isNaN(tarifNum) ? 0 : Math.max(0, tarifNum);
+  }
+
+  ouvrirPopupRenouvellement(client: Client, abo: Abonnement | null): void {
     if (!abo?.id) {
       this.afficherToast('Aucun abonnement trouvé à renouveler pour ce client.', 'error');
       return;
     }
 
+    // Si le client n'a pas de prestataire renseigné, renouvellement direct sans popup
+    if (!this.aUnPrestataireRenseigne(client)) {
+      this.executerRenouvellementPlus30Jours(client, abo, 'VIREMENT_CLIENT');
+      return;
+    }
+
+    this.chargerTarifsCache();
+    this.chargerPrestatairesActifs();
+
+    const prId = this.extrairePrestataireId(client);
+    if (prId !== null) {
+      this.http.get<Record<string, unknown>>(`${environment.apiUrl}/finance/prestataires/${prId}`).subscribe({
+        next: (rawPr) => {
+          if (rawPr && typeof rawPr === 'object') {
+            const normalise = this.normaliserPrestataire(rawPr);
+            if (normalise.id > 0) {
+              const idx = this.prestatairesDisponibles.findIndex((p) => Number(p.id) === normalise.id);
+              if (idx >= 0) {
+                this.prestatairesDisponibles[idx] = {
+                  ...this.prestatairesDisponibles[idx],
+                  ...normalise,
+                };
+              } else {
+                this.prestatairesDisponibles.push(normalise);
+              }
+              if (this.renewalModal.visible) {
+                this.recalculerRepartitionRenouvellement();
+              }
+            }
+          }
+        },
+        error: () => {
+          // Ignore si endpoint individuel non exposé
+        },
+      });
+    }
+
+    const montant = this.trouverMontantOffreAbonnement(abo);
+    const taux = this.trouverTauxPrestataireClient(client);
+
+    this.renewalModal = {
+      visible: true,
+      client,
+      abonnement: abo,
+      estClientPrestataire: true,
+      modeEncaissement: 'VIREMENT_PRESTATAIRE',
+      montantPackage: montant,
+      tauxCommission: taux,
+      partPromoteurFcfa: Math.round((montant * (100 - taux)) / 100),
+      partPrestataireFcfa: Math.round((montant * taux) / 100),
+    };
+
+    this.recalculerRepartitionRenouvellement();
+  }
+
+  fermerPopupRenouvellement(): void {
+    this.renewalModal = {
+      ...this.renewalModal,
+      visible: false,
+      client: null,
+      abonnement: null,
+      estClientPrestataire: false,
+    };
+  }
+
+  onModeEncaissementChange(mode: ModeEncaissementRenouvellement): void {
+    this.renewalModal.modeEncaissement = mode;
+    this.recalculerRepartitionRenouvellement();
+  }
+
+  recalculerRepartitionRenouvellement(): void {
+    const client = this.renewalModal.client;
+    const abo = this.renewalModal.abonnement;
+    const montant = Math.max(
+      0,
+      Number(this.trouverMontantOffreAbonnement(abo) || this.renewalModal.montantPackage || 0)
+    );
+    const estPrestataire = this.aUnPrestataireRenseigne(client);
+    const taux = estPrestataire
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Number(this.trouverTauxPrestataireClient(client) || this.renewalModal.tauxCommission || 0)
+          )
+        )
+      : 0;
+
+    let partPromoteur = montant;
+    let partPrestataire = 0;
+
+    if (estPrestataire && this.renewalModal.modeEncaissement === 'VIREMENT_PRESTATAIRE') {
+      // Le prestataire a déjà encaissé sa part chez le client et reverse uniquement la part du promoteur
+      partPromoteur = Math.round((montant * (100 - taux)) / 100);
+      partPrestataire = 0;
+    } else if (estPrestataire) {
+      partPrestataire = Math.round((montant * taux) / 100);
+      partPromoteur = Math.max(0, montant - partPrestataire);
+    }
+
+    this.renewalModal = {
+      ...this.renewalModal,
+      estClientPrestataire: estPrestataire,
+      montantPackage: montant,
+      tauxCommission: taux,
+      partPromoteurFcfa: partPromoteur,
+      partPrestataireFcfa: partPrestataire,
+    };
+  }
+
+  confirmerRenouvellement(): void {
+    const client = this.renewalModal.client;
+    const abo = this.renewalModal.abonnement;
+    if (!client || !abo?.id) {
+      return;
+    }
+
+    this.recalculerRepartitionRenouvellement();
+    const mode = this.renewalModal.modeEncaissement;
+    const estPrestataire = this.renewalModal.estClientPrestataire;
+    const partPromoteur =
+      estPrestataire && mode === 'VIREMENT_PRESTATAIRE'
+        ? this.renewalModal.partPromoteurFcfa
+        : undefined;
+    const partPrestataire =
+      estPrestataire && mode === 'VIREMENT_PRESTATAIRE' ? 0 : undefined;
+
+    this.fermerPopupRenouvellement();
+    this.executerRenouvellementPlus30Jours(client, abo, mode, partPromoteur, partPrestataire);
+  }
+
+  renouvelerPlus30Jours(
+    client: Client,
+    abo: Abonnement | null,
+    modeEncaissement: ModeEncaissementRenouvellement = 'VIREMENT_CLIENT',
+    partPromoteurFcfa?: number,
+    partPrestataireFcfa?: number
+  ): void {
+    this.executerRenouvellementPlus30Jours(
+      client,
+      abo,
+      modeEncaissement,
+      partPromoteurFcfa,
+      partPrestataireFcfa
+    );
+  }
+
+  private executerRenouvellementPlus30Jours(
+    client: Client,
+    abo: Abonnement | null,
+    modeEncaissement: ModeEncaissementRenouvellement,
+    partPromoteurFcfa?: number,
+    partPrestataireFcfa?: number
+  ): void {
+    if (!abo?.id) {
+      this.afficherToast('Aucun abonnement trouvé à renouveler pour ce client.', 'error');
+      return;
+    }
+
+    const payload: Record<string, unknown> = {
+      jours: 30,
+      modeEncaissement,
+      sourceEncaissement: modeEncaissement,
+      virementVenantPrestataire: modeEncaissement === 'VIREMENT_PRESTATAIRE',
+    };
+    if (partPromoteurFcfa !== undefined) {
+      payload['partPromoteurFcfa'] = partPromoteurFcfa;
+      payload['partPromoteur'] = partPromoteurFcfa;
+    }
+    if (partPrestataireFcfa !== undefined) {
+      payload['partPrestataireFcfa'] = partPrestataireFcfa;
+      payload['partPrestataire'] = partPrestataireFcfa;
+    }
+
     this.renewingAboId = abo.id;
-    this.clientService.renouvelerAbonnement30Jours(abo.id, { jours: 30 }).subscribe({
+    this.clientService.renouvelerAbonnement30Jours(abo.id, payload as { jours: number }).subscribe({
       next: (res: unknown) => {
         this.renewingAboId = null;
+        const suffixeMode =
+          modeEncaissement === 'VIREMENT_PRESTATAIRE' && partPromoteurFcfa !== undefined
+            ? ` (virement prestataire — part promoteur : ${partPromoteurFcfa} FCFA)`
+            : '';
         this.afficherToast(
-          `Abonnement renouvelé (+30 jours) pour ${client.nom} ${client.prenom}.`,
+          `Abonnement renouvelé (+30 jours) pour ${client.nom} ${client.prenom}${suffixeMode}.`,
           'success'
         );
 
-        const payload = res as { abonnement?: Abonnement } | null;
-        const aboMisAJour = payload?.abonnement;
+        const resObj = res as { abonnement?: Abonnement } | null;
+        const aboMisAJour = resObj?.abonnement;
 
         const appliquerAbonnementLocal = (listeAbos: Abonnement[]): Abonnement[] => {
           if (!aboMisAJour?.id) {
@@ -1037,7 +1453,6 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
                 });
               },
               error: () => {
-                // Fallback si le backend n'a pas encore persisté la ligne matériel via /api/clients
                 this.http
                   .post(`${environment.apiUrl}/finance/materiels`, {
                     clientId: createdObj.id ?? null,
@@ -1102,7 +1517,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       email: client.email ?? '',
       positionGps: client.positionGps ?? '',
       sourceType: client.sourceType === 'PRESTATAIRE' ? 'PRESTATAIRE' : 'PROMOTEUR',
-      prestataireId: client.prestataireId ?? null,
+      prestataireId: this.extrairePrestataireId(client),
     };
 
     const maintenantLocal = this.toDateTimeLocalValue(new Date().toISOString());
