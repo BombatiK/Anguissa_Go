@@ -12,9 +12,18 @@
         },
         {
             "type": "java",
-            "name": "Spring Boot: anguissa-staff-api",
+            "name": "Spring Boot: anguissa-staff-api (PostgreSQL)",
             "request": "launch",
             "mainClass": "com.anguissago.staffapi.AnguissaStaffApiApplication",
+            "args": "--spring.profiles.active=postgresql",
+            "projectName": "anguissa-staff-api"
+        },
+        {
+            "type": "java",
+            "name": "Spring Boot: anguissa-staff-api (Oracle)",
+            "request": "launch",
+            "mainClass": "com.anguissago.staffapi.AnguissaStaffApiApplication",
+            "args": "--spring.profiles.active=oracle",
             "projectName": "anguissa-staff-api"
         }
     ]

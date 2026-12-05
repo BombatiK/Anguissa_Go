@@ -3,6 +3,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, tap } from 'rxjs';
 import { UserProfile } from '../models/user.model';
+import { environment } from '../../environments/environment';
 
 export interface SignupData {
   username: string;
@@ -20,7 +21,7 @@ export class AuthService {
   private platformId = inject(PLATFORM_ID);
   
   // URL de l'API backend
-  private apiUrl = 'http://localhost:8080/api/auth'; 
+  private apiUrl = `${environment.apiUrl}/auth`;
 
   private currentUserSubject = new BehaviorSubject<UserProfile | null>(this.getStoredUser());
   public currentUser$ = this.currentUserSubject.asObservable();

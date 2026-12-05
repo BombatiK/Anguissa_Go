@@ -1,13 +1,14 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
 
 @Injectable({
   providedIn: 'root'
 })
 export class MikroTikService {
   private http = inject(HttpClient);
-  private apiUrl = 'http://localhost:8080/api/mikrotik/users'; // Ajustez selon votre URL backend
+  private apiUrl = `${environment.apiUrl}/mikrotik/users`; // Ajustez selon votre URL backend
 
   getActiveUsers(): Observable<any[]> {
     const token = localStorage.getItem('jwt_token');
