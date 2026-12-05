@@ -131,7 +131,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private serviceFinanceSub: Subscription | null = null;
   private notificationTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private vueRouteInitialisee = false;
-  
+
   private readonly onVisibilityChange = (): void => {
     if (document.visibilityState === 'visible') {
       this.declencherActualisationResume();
@@ -150,7 +150,8 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     this.requeteMateriels().subscribe();
     this.requetePrestataires().subscribe();
   };
- currentUser: UserProfile | null = null;
+
+  currentUser: UserProfile | null = null;
   vueActive: VueFinanceType = 'partenaires';
 
   moisSelectionne = new Date().toISOString().slice(0, 7);
@@ -172,6 +173,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   chargementHistoriqueTransits = false;
   savingTransitPrestataireId: number | null = null;
   savingPourcentageId: number | null = null;
+  savingTarifKey: string | null = null;
   chargementEnCours = false;
 
   prestataireSelectionneMaterielId: number | null = null;
@@ -878,25 +880,71 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     );
   }
 
+  private fusionnerTarifsAvecProfils(
+    tarifsExistants: PackageTarif[] | null | undefined,
+    profils: string[] | null | undefined
+  ): PackageTarif[] {
+    const existantsMap = new Map<string, PackageTarif>();
+    for (const t of tarifsExistants ?? []) {
+      const profil = String(t?.profilOffre ?? '').trim();
+      if (!profil) {
+        continue;
+      }
+      existantsMap.set(profil.toLowerCase(), {
+        id: t.id,
+        profilOffre: profil,
+        montantFcfa: Number(t.montantFcfa ?? 0),
+      });
+    }
+
+    const vus = new Set<string>();
+    const resultat: PackageTarif[] = [];
+
+    for (const rawProfil of profils ?? []) {
+      const profil = String(rawProfil ?? '').trim();
+      if (!profil) {
+        continue;
+      }
+      const key = profil.toLowerCase();
+      if (vus.has(key)) {
+        continue;
+      }
+      vus.add(key);
+
+      const existant = existantsMap.get(key);
+      resultat.push({
+        id: existant?.id,
+        profilOffre: existant?.profilOffre ?? profil,
+        montantFcfa: Number(existant?.montantFcfa ?? 0),
+      });
+    }
+
+    for (const [key, existant] of existantsMap.entries()) {
+      if (!vus.has(key)) {
+        vus.add(key);
+        resultat.push(existant);
+      }
+    }
+
+    return resultat.sort((a, b) => a.profilOffre.localeCompare(b.profilOffre, 'fr'));
+  }
+
   private requeteTarifs() {
-    return this.http.get<PackageTarif[]>(`${this.baseUrl}/tarifs`).pipe(
-      timeout(6000),
-      tap((tarifsExistants) => {
-        const existantsMap = new Map<string, PackageTarif>();
-        for (const t of tarifsExistants ?? []) {
-          if (t?.profilOffre) {
-            existantsMap.set(t.profilOffre.trim().toLowerCase(), {
-              id: t.id,
-              profilOffre: t.profilOffre.trim(),
-              montantFcfa: Number(t.montantFcfa ?? 0),
-            });
-          }
-        }
-        this.tarifs = Array.from(existantsMap.values());
-      }),
-      catchError((err) => {
-        console.error('[Finance] Erreur GET /finance/tarifs:', err);
-        return of([] as PackageTarif[]);
+    return forkJoin({
+      tarifs: this.http.get<PackageTarif[]>(`${this.baseUrl}/tarifs`).pipe(
+        timeout(6000),
+        catchError((err) => {
+          console.error('[Finance] Erreur GET /finance/tarifs:', err);
+          return of([] as PackageTarif[]);
+        })
+      ),
+      profils: this.clientAbonnementService.getUserProfiles().pipe(
+        timeout(5000),
+        catchError(() => of([] as string[]))
+      ),
+    }).pipe(
+      tap(({ tarifs, profils }) => {
+        this.tarifs = this.fusionnerTarifsAvecProfils(tarifs, profils);
       })
     );
   }
@@ -959,76 +1007,72 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   chargerTarifs(): void {
-    this.requeteTarifs()
-      .pipe(
-        concatMap(() =>
-          this.clientAbonnementService.getUserProfiles().pipe(
-            timeout(5000),
-            catchError(() => of([] as string[]))
-          )
-        )
-      )
-      .subscribe((profils) => {
-        if (!Array.isArray(profils) || profils.length === 0) {
-          return;
-        }
-        const existantsMap = new Map<string, PackageTarif>();
-        for (const t of this.tarifs) {
-          existantsMap.set(t.profilOffre.trim().toLowerCase(), t);
-        }
-        const vus = new Set<string>();
-        const fusionnes: PackageTarif[] = [];
-
-        for (const rawProfil of profils) {
-          const profil = String(rawProfil ?? '').trim();
-          if (!profil) {
-            continue;
-          }
-          const key = profil.toLowerCase();
-          if (vus.has(key)) {
-            continue;
-          }
-          vus.add(key);
-
-          const existant = existantsMap.get(key);
-          fusionnes.push({
-            id: existant?.id,
-            profilOffre: existant?.profilOffre ?? profil,
-            montantFcfa: Number(existant?.montantFcfa ?? 0),
-          });
-        }
-
-        for (const [key, existant] of existantsMap.entries()) {
-          if (!vus.has(key)) {
-            vus.add(key);
-            fusionnes.push(existant);
-          }
-        }
-
-        this.tarifs = fusionnes;
-      });
+    this.requeteTarifs().subscribe();
   }
 
   chargerPrestataires(): void {
     this.requetePrestataires().subscribe();
   }
 
+  onTarifMontantChange(tarif: PackageTarif, valeur: number | string): void {
+    const cleaned = String(valeur ?? '').replace(',', '.').trim();
+    const num = Number(cleaned);
+    tarif.montantFcfa = Number.isNaN(num) || num < 0 ? 0 : num;
+  }
+
   sauvegarderTarif(tarif: PackageTarif): void {
+    const profilClean = String(tarif.profilOffre ?? '').trim();
+    const montant = Number(tarif.montantFcfa ?? 0);
+
+    if (!profilClean) {
+      this.notifier('Le nom du package est manquant.', true);
+      return;
+    }
+    if (Number.isNaN(montant) || montant < 0) {
+      this.notifier('Le tarif doit être un montant positif ou nul.', true);
+      return;
+    }
+
+    const cle = profilClean.toLowerCase();
+    this.savingTarifKey = cle;
+
+    const payload: PackageTarif = {
+      id: tarif.id,
+      profilOffre: profilClean,
+      montantFcfa: montant,
+    };
+
     this.http
-      .put<PackageTarif>(`${this.baseUrl}/tarifs`, tarif)
+      .put<PackageTarif>(`${this.baseUrl}/tarifs`, payload)
       .pipe(
         timeout(6000),
-        catchError(() => {
-          this.notifier('Erreur lors de la mise à jour du tarif.', true);
+        catchError((err) => {
+          const msg = err?.error?.message || 'Erreur lors de la mise à jour du tarif.';
+          this.notifier(msg, true);
           return of(null);
+        }),
+        finalize(() => {
+          this.savingTarifKey = null;
         })
       )
       .subscribe((res) => {
         if (!res) {
           return;
         }
-        this.notifier(`Tarif ${tarif.profilOffre} mis à jour (${this.fmt(tarif.montantFcfa)} FCFA).`, false);
-        this.requeteTarifs().subscribe();
+        const tarifMisAJour: PackageTarif = {
+          id: res.id ?? tarif.id,
+          profilOffre: res.profilOffre ?? profilClean,
+          montantFcfa: Number(res.montantFcfa ?? montant),
+        };
+
+        this.tarifs = this.tarifs.map((item) =>
+          item.profilOffre.trim().toLowerCase() === cle ? tarifMisAJour : item
+        );
+
+        this.notifier(
+          `Tarif ${tarifMisAJour.profilOffre} enregistré (${this.fmt(tarifMisAJour.montantFcfa)} FCFA).`,
+          false
+        );
       });
   }
 
@@ -1285,7 +1329,8 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       this.notificationTimeoutId = null;
     }
   }
+
   get isSuperAdmin(): boolean {
-  return this.currentUser?.roles.some((role) => role.name === 'ROLE_SUPER_ADMIN') ?? false;
-}
+    return this.currentUser?.roles.some((role) => role.name === 'ROLE_SUPER_ADMIN') ?? false;
+  }
 }

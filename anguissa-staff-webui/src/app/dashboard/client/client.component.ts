@@ -100,6 +100,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   private static readonly SEUIL_ORANGE_POURCENTAGE = 50;
 
   isAdmin = false;
+  isSuperAdmin = false;
 
   clients: Client[] = [];
   filteredClients: Client[] = [];
@@ -259,6 +260,11 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.isAdmin = roles.some((r) => {
       const normalized = String(r).toUpperCase();
       return normalized === 'SUPER_ADMIN' || normalized === 'ROLE_SUPER_ADMIN' || normalized === 'ADMIN' || normalized === 'ROLE_ADMIN' || normalized.includes('ADMIN');
+    });
+    
+    this.isSuperAdmin = roles.some((r) => {
+      const normalized = String(r).toUpperCase();
+      return normalized === 'SUPER_ADMIN' || normalized === 'ROLE_SUPER_ADMIN';
     });
   }
 

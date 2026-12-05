@@ -189,7 +189,7 @@
                       Update
                     </button>
 
-                    <button
+                    <button 
                       type="button"
                       class="btn btn-sm btn-renew"
                       [disabled]="!getDernierAbonnement(client)?.id || renewingAboId === getDernierAbonnement(client)?.id"
@@ -214,7 +214,7 @@
                       }}
                     </button>
 
-                    <button
+                    <button *ngIf="isSuperAdmin"
                       type="button"
                       class="btn btn-sm btn-danger"
                       [disabled]="deletingClientId === client.id || disablingClientId === client.id"

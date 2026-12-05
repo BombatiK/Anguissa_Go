@@ -483,7 +483,7 @@
     </section>
 
     <section class="config-grid">
-      <div class="card-block config-card">
+      <div *ngIf="isSuperAdmin"class="card-block config-card">
         <div class="section-header-flex">
           <h3>Tarifs des packages</h3>
           <span class="sub-badge">{{ tarifs.length }} package(s)</span>
@@ -508,13 +508,21 @@
                       name="tarifMontant-{{ t.id ?? idx }}"
                       min="0"
                       step="500"
-                      [(ngModel)]="t.montantFcfa"
+                      [ngModel]="t.montantFcfa"
+                      (ngModelChange)="onTarifMontantChange(t, $event)"
                     />
                     <span class="unit">FCFA</span>
                   </div>
                 </td>
                 <td class="col-center">
-                  <button type="button" class="btn-save" (click)="sauvegarderTarif(t)">Enregistrer</button>
+                  <button
+                    type="button"
+                    class="btn-save"
+                    [disabled]="savingTarifKey === t.profilOffre.trim().toLowerCase()"
+                    (click)="sauvegarderTarif(t)"
+                  >
+                    {{ savingTarifKey === t.profilOffre.trim().toLowerCase() ? '...' : 'Enregistrer' }}
+                  </button>
                 </td>
               </tr>
               <tr *ngIf="tarifs.length === 0">
