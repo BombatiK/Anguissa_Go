@@ -63,6 +63,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/clients/sync-login").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/**").permitAll()
+                        .requestMatchers("/api/admin/users/**").hasAuthority("ROLE_SUPER_ADMIN")
+                        .requestMatchers("/api/roles/**").hasAnyAuthority("ROLE_SUPER_ADMIN", "ROLE_ADMIN")
+                        .requestMatchers("/api/dashboard/stats").hasAnyAuthority("ROLE_ADMIN", "ADMIN", "ROLE_SUPER_ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/health").permitAll()
                         .anyRequest().authenticated());

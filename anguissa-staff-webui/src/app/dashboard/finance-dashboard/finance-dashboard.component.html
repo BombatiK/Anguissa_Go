@@ -293,7 +293,7 @@
   </ng-container>
 
   <ng-container *ngIf="vueActive === 'etat-mensuel'">
-    <section class="kpi-grid" *ngIf="resume">
+    <section class="kpi-grid" *ngIf="isSuperAdmin && resume">
       <div class="kpi-card">
         <span class="kpi-label">Total opérations ({{ resume.moisComptable }})</span>
         <strong class="kpi-value">{{ fmt(montantBrutAfficheFcfa) }} FCFA</strong>
@@ -662,7 +662,7 @@
               <th class="col-left">Package / Transaction</th>
               <th class="col-right">Montant</th>
               <th class="col-right">Part Prestataire</th>
-              <th class="col-right">Part Promoteur</th>
+              <th *ngIf="isSuperAdmin" class="col-right">Part Promoteur</th>
             </tr>
           </thead>
           <tbody>
@@ -674,7 +674,7 @@
               <td class="col-left">{{ m.profilOffre }}</td>
               <td class="col-right">{{ fmt(m.montantBrutFcfa) }}</td>
               <td class="col-right">{{ fmt(m.partPrestataireFcfa) }}</td>
-              <td class="col-right"><strong>{{ fmt(m.partPromoteurFcfa) }}</strong></td>
+              <td *ngIf="isSuperAdmin" class="col-right"><strong>{{ fmt(m.partPromoteurFcfa) }}</strong></td>
             </tr>
             <tr *ngIf="mouvements.length === 0">
               <td colspan="8" class="empty col-center">Aucun mouvement enregistré pour ce bénéficiaire ou ce mois.</td>

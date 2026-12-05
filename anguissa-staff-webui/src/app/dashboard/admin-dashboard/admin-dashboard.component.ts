@@ -5,6 +5,10 @@ import { AuthService } from '../../services/auth.service';
 import { UserProfile } from '../../models/user.model';
 import { RegisterComponent } from '../../register/register.component';
 import { MikroTikService } from '../../services/mikrotik.service';
+import {
+  BackendDashboardStats,
+  DashboardStatsService,
+} from '../../services/dashboard-stats.service';
 import { FormsModule } from '@angular/forms';
 import { ClientDashboardComponent } from '../client/client.component';
 
@@ -21,17 +25,19 @@ interface DashboardStat {
   standalone: true,
   imports: [CommonModule, FormsModule, RegisterComponent, ClientDashboardComponent],
   templateUrl: './admin-dashboard.component.html',
-  styleUrls: ['./admin-dashboard.component.scss']
+  styleUrls: ['./admin-dashboard.component.scss'],
 })
 export class AdminDashboardComponent implements OnInit {
   private readonly clientViewStorageKey = 'anguissa_admin_show_client_dashboard';
 
   private mikrotikService = inject(MikroTikService);
+  private dashboardStatsService = inject(DashboardStatsService);
   private authService = inject(AuthService);
   private router = inject(Router);
 
   activeUsers: any[] = [];
   isLoadingUsers = false;
+  isLoadingStats = false;
   errorMessage = '';
   showRegisterModal = false;
 
@@ -39,21 +45,7 @@ export class AdminDashboardComponent implements OnInit {
   currentDate = new Date();
   showClientDashboard = false;
 
-  // Données de démonstration pour les statistiques
-  stats: DashboardStat[] = [
-    { label: 'Abonnés Actifs', value: '342', change: '+12% ce mois', isPositive: true, icon: 'users' },
-    { label: 'Sessions Hotspot', value: '128', change: '+5% aujourd\'hui', isPositive: true, icon: 'wifi' },
-    { label: 'Bande Passante (Starlink)', value: '185 Mbps', change: 'Stable', isPositive: true, icon: 'activity' },
-    { label: 'Revenus du Jour', value: '85 500 FCFA', change: '+8% / hier', isPositive: true, icon: 'wallet' }
-  ];
-
-  // Liste des requêtes/activités récentes
-  recentActivities = [
-    { id: 'ACT-001', user: 'Paul Nguema', type: 'Recharge Coupon 24h', amount: '1 000 FCFA', status: 'Succès', time: 'Il y a 5 min' },
-    { id: 'ACT-002', user: 'Marcelle Tchakounte', type: 'Abonnement Mensuel 10M', amount: '15 000 FCFA', status: 'Succès', time: 'Il y a 18 min' },
-    { id: 'ACT-003', user: 'Client_Hotspot_89', type: 'Session Expirée', amount: '-', status: 'Terminé', time: 'Il y a 42 min' },
-    { id: 'ACT-004', user: 'Jean-Baptiste', type: 'Ticket Support MikroTik', amount: '-', status: 'En cours', time: 'Il y a 1h' }
-  ];
+  stats: DashboardStat[] = this.buildDefaultStats();
 
   // Filtre et Tri
   searchTerm: string = '';
@@ -63,11 +55,109 @@ export class AdminDashboardComponent implements OnInit {
   ngOnInit(): void {
     this.showClientDashboard = sessionStorage.getItem(this.clientViewStorageKey) === 'true';
     this.currentUser = this.authService.getCurrentUser();
+    this.loadDashboardStats();
     this.loadMikrotikUsers();
+  }
+
+  private buildDefaultStats(): DashboardStat[] {
+    return [
+      { label: 'Abonnés Actifs', value: '342', change: '+12% ce mois', isPositive: true, icon: 'users' },
+      { label: 'Sessions Hotspot', value: '128', change: "+5% aujourd'hui", isPositive: true, icon: 'wifi' },
+      { label: 'Bande Passante (Starlink)', value: '185 Mbps', change: 'Stable', isPositive: true, icon: 'activity' },
+      { label: 'Revenus du Jour', value: '85 500 FCFA', change: '+8% / hier', isPositive: true, icon: 'wallet' },
+    ];
+  }
+
+  private formatNumberWithSpaces(value: number | string | undefined, fallback: string): string {
+    if (value === undefined || value === null || value === '') {
+      return fallback;
+    }
+    if (typeof value === 'number') {
+      return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    }
+    const parsed = Number(String(value).replace(/\s+/g, ''));
+    if (!Number.isNaN(parsed) && /^-?\d+(\.\d+)?$/.test(String(value).trim())) {
+      return parsed.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    }
+    return String(value);
+  }
+
+  private formatBandwidth(value: number | string | undefined, fallback: string): string {
+    if (value === undefined || value === null || value === '') {
+      return fallback;
+    }
+    const str = String(value).trim();
+    if (/mbps|gbps|kbps/i.test(str)) {
+      return str;
+    }
+    return `${this.formatNumberWithSpaces(str, '185')} Mbps`;
+  }
+
+  private formatFcfa(value: number | string | undefined, fallback: string): string {
+    if (value === undefined || value === null || value === '') {
+      return fallback;
+    }
+    const str = String(value).trim();
+    if (/fcfa|xaf/i.test(str)) {
+      return str;
+    }
+    return `${this.formatNumberWithSpaces(str, '85 500')} FCFA`;
+  }
+
+  loadDashboardStats(): void {
+    this.isLoadingStats = true;
+    this.dashboardStatsService.getStats().subscribe({
+      next: (data: BackendDashboardStats) => {
+        const defaults = this.buildDefaultStats();
+        this.stats = [
+          {
+            label: 'Abonnés Actifs',
+            value: this.formatNumberWithSpaces(data?.abonnesActifs, defaults[0].value),
+            change: data?.abonnesActifsEvolution ?? defaults[0].change,
+            isPositive: data?.abonnesActifsPositif ?? defaults[0].isPositive,
+            icon: 'users',
+          },
+          {
+            label: 'Sessions Hotspot',
+            value: this.formatNumberWithSpaces(data?.sessionsHotspot, defaults[1].value),
+            change: data?.sessionsHotspotEvolution ?? defaults[1].change,
+            isPositive: data?.sessionsHotspotPositif ?? defaults[1].isPositive,
+            icon: 'wifi',
+          },
+          {
+            label: 'Bande Passante (Starlink)',
+            value: this.formatBandwidth(data?.bandePassanteStarlink, defaults[2].value),
+            change: data?.bandePassanteEvolution ?? defaults[2].change,
+            isPositive: data?.bandePassantePositif ?? defaults[2].isPositive,
+            icon: 'activity',
+          },
+          {
+            label: 'Revenus du Jour',
+            value: this.formatFcfa(data?.revenusDuJour, defaults[3].value),
+            change: data?.revenusDuJourEvolution ?? defaults[3].change,
+            isPositive: data?.revenusDuJourPositif ?? defaults[3].isPositive,
+            icon: 'wallet',
+          },
+        ];
+        this.isLoadingStats = false;
+      },
+      error: (err) => {
+        this.isLoadingStats = false;
+        console.error('Impossible de charger les statistiques du dashboard depuis le backend :', err);
+      },
+    });
   }
 
   get currentUserRoles(): string {
     return this.currentUser?.roles.map((role) => role.name).join(', ') ?? '';
+  }
+
+  get hasMikrotikFilterOrSort(): boolean {
+    return (
+      this.searchTerm.trim().length > 0 ||
+      this.sortColumn !== 'user' ||
+      this.sortDirection !== 'asc'
+    );
   }
 
   onLogout(): void {
@@ -80,7 +170,7 @@ export class AdminDashboardComponent implements OnInit {
     this.showClientDashboard = false;
     sessionStorage.removeItem(this.clientViewStorageKey);
 
-    if (this.currentUser?.roles.some((role) => role.name === 'ROLE_ADMIN')) {
+    if (this.currentUser?.roles.some((role) => role.name === 'ROLE_ADMIN' || role.name === 'ROLE_SUPER_ADMIN')) {
       this.router.navigate(['/admin/dashboard']);
     } else {
       this.router.navigate(['/staff/dashboard']);
@@ -108,8 +198,23 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   ouvrirEtatMensuel(): void {
-  this.router.navigate(['/finance/etat-mensuel'], { queryParams: { vue: 'etat-mensuel' } });
-}
+    this.router.navigate(['/finance/etat-mensuel'], { queryParams: { vue: 'etat-mensuel' } });
+  }
+
+  ouvrirProspection(): void {
+    this.router.navigate(['/prospection']);
+  }
+
+  resetMikrotikFilter(): void {
+    this.searchTerm = '';
+    this.sortColumn = 'user';
+    this.sortDirection = 'asc';
+  }
+
+  refreshAll(): void {
+    this.loadDashboardStats();
+    this.loadMikrotikUsers();
+  }
 
   loadMikrotikUsers(): void {
     this.isLoadingUsers = true;
@@ -122,9 +227,17 @@ export class AdminDashboardComponent implements OnInit {
         this.errorMessage = 'Impossible de charger les utilisateurs du réseau.';
         this.isLoadingUsers = false;
         console.error(err);
-      }
+      },
     });
   }
+
+  get isSuperAdmin(): boolean {
+  return this.currentUser?.roles.some((role) => role.name === 'ROLE_SUPER_ADMIN') ?? false;
+}
+
+ouvrirDashboardEmployes(): void {
+  this.router.navigate(['/super-admin/employes']);
+}
 
   // Méthode appelée lors du clic sur un en-tête de colonne pour trier
   sort(column: string): void {
@@ -141,7 +254,7 @@ export class AdminDashboardComponent implements OnInit {
     if (!this.activeUsers) return [];
 
     // 1. Filtrage par recherche
-    const filtered = this.activeUsers.filter(user => {
+    const filtered = this.activeUsers.filter((user) => {
       const search = this.searchTerm.toLowerCase();
       const userName = (user.user || '').toLowerCase();
       const userIp = (user.address || '').toLowerCase();

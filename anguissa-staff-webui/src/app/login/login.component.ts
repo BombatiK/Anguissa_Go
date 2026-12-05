@@ -42,11 +42,16 @@ export class LoginComponent {
         console.log('Profil reçu du backend :', userProfile);
         console.log('Rôles reçus :', userProfile.roles);
 
-        // Redirection selon le rôle issu de la base de données
-        // if (userProfile.roles.some((role) => role.name === 'ROLE_ADMIN')) {
-        const isAdmin = userProfile.roles?.some((role: any) => role.name === 'ROLE_ADMIN');
+        const hasProspectionRole = userProfile.roles?.some(
+          (role) => role.name === 'ROLE_PROSPECTION'
+        );
+        const hasAdminRole = userProfile.roles?.some(
+          (role) => role.name === 'ROLE_ADMIN' || role.name === 'ROLE_SUPER_ADMIN'
+        );
 
-    if (isAdmin) {
+        if (hasProspectionRole) {
+          this.router.navigate(['/prospection']);
+        } else if (hasAdminRole) {
           this.router.navigate(['/admin/dashboard']);
         } else {
           this.router.navigate(['/staff/dashboard']);

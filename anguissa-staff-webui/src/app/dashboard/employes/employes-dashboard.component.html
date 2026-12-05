@@ -1,0 +1,131 @@
+<div class="employes-container">
+  <div class="toast-banner" *ngIf="toastMessage" [ngClass]="toastType">
+    {{ toastMessage }}
+  </div>
+
+  <header class="page-header">
+    <div class="brand-block">
+      <a (click)="retourDashboard()" class="logo-link" title="Retour au tableau de bord">
+        <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="nav-logo" />
+      </a>
+      <div>
+        <h1>Gestion des Employés & Accès</h1>
+        <p class="subtitle">Espace réservé au Super Administrateur</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary" (click)="showRegisterModal = true">
+        + Nouvel employé
+      </button>
+    </div>
+  </header>
+
+  <section class="toolbar">
+    <input
+      type="text"
+      class="search-input"
+      [(ngModel)]="searchQuery"
+      placeholder="Rechercher par identifiant, email ou rôle..."
+    />
+
+    <select [(ngModel)]="roleFilter" class="role-filter-select">
+      <option value="TOUS">Tous les rôles</option>
+      <option *ngFor="let r of availableRoles" [value]="r">{{ formatRole(r) }}</option>
+    </select>
+
+    <button type="button" class="btn btn-secondary" (click)="chargerUtilisateurs()">
+      Actualiser
+    </button>
+  </section>
+
+  <div *ngIf="loading" class="loading-state">Chargement des comptes employés...</div>
+
+  <div class="table-wrapper" *ngIf="!loading">
+    <table class="users-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Identifiant</th>
+          <th>Email</th>
+          <th>Rôles attribués</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let u of filteredUsers; let i = index">
+          <td>{{ i + 1 }}</td>
+          <td><strong>{{ u.username }}</strong></td>
+          <td>{{ u.email }}</td>
+          <td>
+            <span class="role-pill" *ngFor="let r of u.roles">
+              {{ formatRole(r) }}
+            </span>
+          </td>
+          <td class="actions-cell">
+            <button type="button" class="btn btn-sm btn-secondary" (click)="ouvrirEdition(u)">
+              Modifier
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-danger"
+              [disabled]="deletingId === u.id"
+              (click)="supprimerUtilisateur(u)"
+            >
+              {{ deletingId === u.id ? '...' : 'Supprimer' }}
+            </button>
+          </td>
+        </tr>
+        <tr *ngIf="filteredUsers.length === 0">
+          <td colspan="5" class="empty-row">Aucun employé trouvé.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Modale de modification -->
+  <div class="modal-backdrop" *ngIf="editingUser" (click)="fermerEdition()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <h2>Modifier le compte : {{ editingUser.username }}</h2>
+
+      <form (ngSubmit)="enregistrerModification()">
+        <label>Nom d'utilisateur *
+          <input type="text" [(ngModel)]="editForm.username" name="username" required />
+        </label>
+
+        <label>Email *
+          <input type="email" [(ngModel)]="editForm.email" name="email" required />
+        </label>
+
+        <label>Nouveau mot de passe (laisser vide pour ne pas changer)
+          <input type="password" [(ngModel)]="editForm.password" name="password" placeholder="••••••••" />
+        </label>
+
+        <div class="roles-checkbox-group">
+          <span class="group-label">Rôles attribués :</span>
+          <label class="checkbox-item" *ngFor="let role of availableRoles">
+            <input
+              type="checkbox"
+              [checked]="editForm.roles.includes(role)"
+              (change)="toggleRoleEdit(role)"
+            />
+            <span>{{ formatRole(role) }}</span>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" (click)="fermerEdition()">Annuler</button>
+          <button type="submit" class="btn btn-primary" [disabled]="saving">
+            {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<app-register
+  *ngIf="showRegisterModal"
+  (closeModal)="showRegisterModal = false"
+  (userCreated)="onUserCreated()"
+></app-register>

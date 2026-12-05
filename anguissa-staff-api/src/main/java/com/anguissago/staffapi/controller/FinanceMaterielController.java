@@ -192,7 +192,7 @@ public class FinanceMaterielController {
     }
 
     @GetMapping("/materiels")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<?> getMateriels(
             @RequestParam(name = "mois", required = false) String mois,
             @RequestParam(name = "prestataireId", required = false) Long prestataireId) {
@@ -217,7 +217,7 @@ public class FinanceMaterielController {
     }
 
     @PostMapping("/materiels")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> ajouterMateriel(@RequestBody CreateMaterielRequest req) {
         if (req == null || req.getPrestataireId() == null || req.getPrixUnitaireFcfa() == null
@@ -263,7 +263,7 @@ public class FinanceMaterielController {
     }
 
     @DeleteMapping("/materiels/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> supprimerMateriel(@PathVariable Long id) {
         MaterielPrisRecord cible = null;
@@ -293,7 +293,7 @@ public class FinanceMaterielController {
     }
 
     @PostMapping("/prestataires/{prestataireId}/rembourser-dette")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> rembourserDette(
             @PathVariable Long prestataireId,

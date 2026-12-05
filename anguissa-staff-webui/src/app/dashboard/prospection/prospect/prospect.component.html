@@ -1,0 +1,274 @@
+<div class="prospection-container">
+  <div class="toast-container" *ngIf="toastMessage" aria-live="polite">
+    <div
+      class="toast-alert"
+      [attr.data-toast-key]="toastAnimKey"
+      [ngClass]="toastType === 'success' ? 'toast-success' : 'toast-error'"
+    >
+      <div class="toast-content">
+        <span>{{ toastMessage }}</span>
+        <button type="button" class="toast-close" (click)="clearToast()" aria-label="Fermer">×</button>
+      </div>
+      <div class="toast-progress-track">
+        <div class="toast-progress-bar" [style.width.%]="toastProgress"></div>
+      </div>
+    </div>
+  </div>
+
+  <header class="prospection-header">
+    <div class="brand-block">
+      <a
+        (click)="retourDashboard()"
+        class="logo-link"
+        [attr.title]="uniquementProspection ? 'Prospection Terrain' : 'Retour au tableau de bord'"
+      >
+        <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="nav-logo" />
+      </a>
+      <div>
+        <h1>Anguissa Staff — Prospection Terrain</h1>
+        <p class="subtitle">Enregistrement des clients prospectés (sans abonnement ni engagement immédiat)</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary" (click)="ouvrirNouveauProspect()">
+        + Nouveau prospect
+      </button>
+      <button
+        *ngIf="uniquementProspection"
+        type="button"
+        class="btn btn-secondary"
+        (click)="deconnexion()"
+      >
+        Déconnexion
+      </button>
+    </div>
+  </header>
+
+  <section class="toolbar">
+    <input
+      type="text"
+      class="search-input"
+      [(ngModel)]="searchQuery"
+      (ngModelChange)="appliquerFiltres()"
+      placeholder="Rechercher par nom, prénom, téléphone, MAC, email, GPS ou commentaire..."
+    />
+
+    <div class="filter-buttons">
+      <button type="button" [class.active]="filtreStatut === 'TOUS'" (click)="filtreStatut = 'TOUS'; appliquerFiltres()">Tous</button>
+      <button type="button" [class.active]="filtreStatut === 'NOUVEAU'" (click)="filtreStatut = 'NOUVEAU'; appliquerFiltres()">Nouveaux</button>
+      <button type="button" [class.active]="filtreStatut === 'A_RELANCER'" (click)="filtreStatut = 'A_RELANCER'; appliquerFiltres()">À relancer</button>
+      <button type="button" [class.active]="filtreStatut === 'INTERESSE'" (click)="filtreStatut = 'INTERESSE'; appliquerFiltres()">Intéressés</button>
+      <button type="button" [class.active]="filtreStatut === 'CONVERTI'" (click)="filtreStatut = 'CONVERTI'; appliquerFiltres()">Convertis</button>
+    </div>
+
+    <button
+      type="button"
+      class="btn btn-sm btn-secondary"
+      [disabled]="!hasActiveFilter"
+      (click)="reinitialiserFiltres()"
+    >
+      Réinitialiser
+    </button>
+  </section>
+
+  <div *ngIf="loading" class="loading-state">Chargement des prospects...</div>
+
+  <div class="table-wrapper" *ngIf="!loading">
+    <table class="prospects-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Prospect</th>
+          <th>Contact</th>
+          <th>MAC</th>
+          <th>GPS</th>
+          <th>Statut</th>
+          <th>Commentaire</th>
+          <th>Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let p of filteredProspects; let i = index">
+          <td>{{ i + 1 }}</td>
+          <td><strong>{{ p.prenom }} {{ p.nom }}</strong></td>
+          <td>
+            <div>{{ p.telephone }}</div>
+            <div *ngIf="p.email"><small>{{ p.email }}</small></div>
+          </td>
+          <td>
+            <code *ngIf="p.macAdresse; else noMac">{{ p.macAdresse }}</code>
+            <ng-template #noMac><small>—</small></ng-template>
+          </td>
+          <td>
+            <a
+              *ngIf="p.positionGps; else noGps"
+              href="javascript:void(0)"
+              class="gps-link"
+              (click)="ouvrirPositionDansGoogleMaps(p.positionGps, $event)"
+            >
+              {{ p.positionGps }}
+            </a>
+            <ng-template #noGps><small>—</small></ng-template>
+          </td>
+          <td>
+            <span class="status-badge" [ngClass]="getStatutClass(p.statutProspection)">
+              {{ getLibelleStatut(p.statutProspection) }}
+            </span>
+          </td>
+          <td class="comment-cell">{{ p.commentaire || '—' }}</td>
+          <td>{{ p.dateProspection ? (p.dateProspection | date:'dd/MM/yyyy') : '—' }}</td>
+          <td class="actions-cell">
+            <button type="button" class="btn btn-sm btn-secondary" (click)="ouvrirEditionProspect(p)">
+              Modifier
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-danger"
+              [disabled]="deletingId === p.id"
+              (click)="supprimerProspect(p)"
+            >
+              {{ deletingId === p.id ? '...' : 'Suppr.' }}
+            </button>
+          </td>
+        </tr>
+
+        <tr *ngIf="filteredProspects.length === 0">
+          <td colspan="9" class="empty-row">Aucun client prospecté trouvé.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Masque de création / modification d'un client prospecté -->
+  <div class="modal-backdrop" *ngIf="showProspectModal" (click)="fermerModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <h2>{{ editingProspectId ? 'Modifier le prospect' : 'Nouveau client prospecté' }}</h2>
+
+      <form (ngSubmit)="enregistrerProspect()">
+        <label>Nom *
+          <input type="text" [(ngModel)]="prospectForm.nom" name="nom" required />
+        </label>
+
+        <label>Prénom *
+          <input type="text" [(ngModel)]="prospectForm.prenom" name="prenom" required />
+        </label>
+
+        <label>Téléphone *
+          <input type="text" [(ngModel)]="prospectForm.telephone" name="telephone" required />
+        </label>
+
+        <label>Adresse MAC
+          <input
+            type="text"
+            maxlength="30"
+            [(ngModel)]="prospectForm.macAdresse"
+            name="macAdresse"
+            placeholder="ex: 14:AD:CA:B9:9C:00"
+          />
+        </label>
+
+        <label>Email
+          <input type="email" [(ngModel)]="prospectForm.email" name="email" />
+        </label>
+
+        <label>Position GPS
+          <div class="gps-input-row">
+            <input
+              type="text"
+              [(ngModel)]="prospectForm.positionGps"
+              name="positionGps"
+              placeholder="ex: 3.8480, 11.5021"
+            />
+            <button type="button" class="btn btn-sm btn-secondary" (click)="ouvrirSelecteurCarte()">
+              Carte
+            </button>
+          </div>
+        </label>
+
+        <label>Statut de prospection
+          <select [(ngModel)]="prospectForm.statutProspection" name="statutProspection">
+            <option value="NOUVEAU">Nouveau</option>
+            <option value="A_RELANCER">À relancer</option>
+            <option value="INTERESSE">Intéressé</option>
+            <option value="CONVERTI">Converti</option>
+            <option value="NON_INTERESSE">Non intéressé</option>
+          </select>
+        </label>
+
+        <label>Note / Commentaire terrain
+          <input
+            type="text"
+            maxlength="500"
+            [(ngModel)]="prospectForm.commentaire"
+            name="commentaire"
+            placeholder="ex: Intéressé par offre fibre, à rappeler la semaine prochaine"
+          />
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" (click)="fermerModal()">Annuler</button>
+          <button type="submit" class="btn btn-primary" [disabled]="saving">
+            {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sélecteur GPS sur carte -->
+  <div class="modal-backdrop map-backdrop" *ngIf="showMapPicker" (click)="fermerSelecteurCarte()">
+    <div class="modal-card map-modal-card" (click)="$event.stopPropagation()">
+      <div class="map-header">
+        <div>
+          <h2>Choisir la position GPS</h2>
+          <p class="map-subtitle">
+            Point sélectionné : <code>{{ pickerLatInput || '...' }}, {{ pickerLngInput || '...' }}</code>
+          </p>
+        </div>
+        <div class="map-header-actions">
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary"
+            [disabled]="locatingGps"
+            (click)="utiliserPositionActuelleCarte()"
+          >
+            {{ locatingGps ? 'Localisation...' : 'Ma position actuelle' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary"
+            (click)="ouvrirPositionDansGoogleMaps(pickerLatInput + ', ' + pickerLngInput, $event)"
+          >
+            Google Maps
+          </button>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="fermerSelecteurCarte()">
+            Fermer
+          </button>
+        </div>
+      </div>
+
+      <div id="prospect-leaflet-picker-map" class="map-canvas"></div>
+
+      <div class="map-coords-row">
+        <input
+          type="text"
+          [(ngModel)]="pickerLatInput"
+          (ngModelChange)="synchroniserMarqueurDepuisInputs()"
+          name="pickerLatInput"
+          placeholder="Latitude"
+        />
+        <input
+          type="text"
+          [(ngModel)]="pickerLngInput"
+          (ngModelChange)="synchroniserMarqueurDepuisInputs()"
+          name="pickerLngInput"
+          placeholder="Longitude"
+        />
+        <button type="button" class="btn btn-primary" (click)="validerCoordonneesCarte()">
+          Valider
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

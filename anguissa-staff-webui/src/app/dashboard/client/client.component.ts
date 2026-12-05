@@ -213,6 +213,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const rawUser =
       localStorage.getItem('user') ||
       localStorage.getItem('currentUser') ||
+      localStorage.getItem('anguissa_user') ||
       localStorage.getItem('auth_user') ||
       sessionStorage.getItem('user');
 
@@ -257,7 +258,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     this.isAdmin = roles.some((r) => {
       const normalized = String(r).toUpperCase();
-      return normalized === 'ADMIN' || normalized === 'ROLE_ADMIN' || normalized.includes('ADMIN');
+      return normalized === 'SUPER_ADMIN' || normalized === 'ROLE_SUPER_ADMIN' || normalized === 'ADMIN' || normalized === 'ROLE_ADMIN' || normalized.includes('ADMIN');
     });
   }
 

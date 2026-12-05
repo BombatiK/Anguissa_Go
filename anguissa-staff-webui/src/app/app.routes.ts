@@ -1,25 +1,36 @@
 import { Routes } from '@angular/router';
 import { LoginComponent } from './login/login.component';
 import { authGuard } from './authorization/auth.guard';
+import { prospectionOnlyGuard } from './authorization/prospection.guard';
+import { superAdminGuard } from './authorization/super-admin.guard';
 
 export const routes: Routes = [
   { path: '', redirectTo: '/login', pathMatch: 'full' },
   { path: 'login', component: LoginComponent },
+  {
+    path: 'prospection',
+    loadComponent: () =>
+      import('./dashboard/prospection/prospect/prospect.component').then(
+        (m) => m.ClientProspectionComponent
+      ),
+    canActivate: [authGuard],
+    data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN', 'ROLE_PROSPECTION'] },
+  },
   {
     path: 'admin/dashboard',
     loadComponent: () =>
       import('./dashboard/admin-dashboard/admin-dashboard.component').then(
         (m) => m.AdminDashboardComponent
       ),
-    canActivate: [authGuard],
-    data: { role: 'ROLE_ADMIN' },
+    canActivate: [authGuard, prospectionOnlyGuard],
+    data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] },
   },
   {
     path: 'register',
     loadComponent: () =>
       import('./register/register.component').then((m) => m.RegisterComponent),
-    canActivate: [authGuard],
-    data: { role: 'ROLE_ADMIN' },
+    canActivate: [authGuard, prospectionOnlyGuard],
+    data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] },
   },
   {
     path: 'staff/dashboard',
@@ -27,7 +38,7 @@ export const routes: Routes = [
       import('./dashboard/staff-dashboard/staff-dashboard.component').then(
         (m) => m.StaffDashboardComponent
       ),
-    canActivate: [authGuard],
+    canActivate: [authGuard, prospectionOnlyGuard],
   },
   {
     path: 'partenariat',
@@ -35,8 +46,16 @@ export const routes: Routes = [
       import('./dashboard/finance-dashboard/finance-dashboard.component').then(
         (m) => m.FinanceDashboardComponent
       ),
-    canActivate: [authGuard],
+    canActivate: [authGuard, prospectionOnlyGuard],
     data: { vue: 'partenaires' },
+  },
+  {
+    path: 'super-admin/employes',
+    loadComponent: () =>
+      import('./dashboard/employes/employes-dashboard.component').then(
+        (m) => m.EmployesDashboardComponent
+      ),
+    canActivate: [superAdminGuard],
   },
   {
     path: 'finance/etat-mensuel',
@@ -44,7 +63,7 @@ export const routes: Routes = [
       import('./dashboard/finance-dashboard/finance-dashboard.component').then(
         (m) => m.FinanceDashboardComponent
       ),
-    canActivate: [authGuard],
+    canActivate: [authGuard, prospectionOnlyGuard],
     data: { vue: 'etat-mensuel' },
   },
   { path: '**', redirectTo: 'login' },

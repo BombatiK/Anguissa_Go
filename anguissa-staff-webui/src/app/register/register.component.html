@@ -76,9 +76,10 @@
       <div class="form-group">
         <label for="role">Rôle initial</label>
         <div class="input-wrapper">
-          <select id="role" formControlName="role" class="form-select">
-            <option value="staff">Staff / Agent</option>
-            <option value="admin">Administrateur</option>
+          <select id="role" formControlName="role" class="form-select" [disabled]="isLoadingRoles">
+            <option *ngFor="let r of roles" [value]="r.name">
+              {{ r.label || r.name }}
+            </option>
           </select>
         </div>
       </div>

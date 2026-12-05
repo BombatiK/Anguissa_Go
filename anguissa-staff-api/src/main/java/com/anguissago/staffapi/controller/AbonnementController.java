@@ -136,7 +136,7 @@ public class AbonnementController {
     }
 
     @GetMapping("/client/{clientId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getAbonnementsByClient(@PathVariable Long clientId) {
         if (!clientRepository.existsById(clientId)) {
@@ -147,7 +147,7 @@ public class AbonnementController {
     }
 
     @PostMapping("/client/{clientId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> creerAbonnementPourClient(
             @PathVariable Long clientId,
@@ -165,7 +165,7 @@ public class AbonnementController {
     }
 
     @PutMapping("/{abonnementId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> modifierAbonnement(
             @PathVariable Long abonnementId,
@@ -200,7 +200,7 @@ public class AbonnementController {
     }
 
     @PostMapping("/{abonnementId}/renouveler")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> renouvelerAbonnement(
             @PathVariable Long abonnementId,

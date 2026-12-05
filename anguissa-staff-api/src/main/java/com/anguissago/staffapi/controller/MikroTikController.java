@@ -19,7 +19,7 @@ public class MikroTikController {
     private MikroTikService mikroTikService;
 
     @GetMapping("/users")
-    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN', 'ROLE_ADMIN')")
     public ResponseEntity<List<?>> getActiveUsers() {
         List<?> users = mikroTikService.getActiveHotspotUsers();
         return ResponseEntity.ok(users);

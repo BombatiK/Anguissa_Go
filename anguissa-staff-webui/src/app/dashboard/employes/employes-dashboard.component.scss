@@ -1,0 +1,348 @@
+.employes-container {
+  min-height: 100vh;
+  background: #0b1120;
+  color: #f1f5f9;
+  padding: 1.5rem 2rem 3rem;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.toast-banner {
+  position: fixed;
+  top: 1.25rem;
+  right: 1.25rem;
+  z-index: 1200;
+  padding: 0.85rem 1.25rem;
+  border-radius: 10px;
+  font-weight: 500;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+  border: 1px solid transparent;
+
+  &.success {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: #6ee7b7;
+  }
+
+  &.error {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+  }
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.brand-block {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+
+  .logo-link {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    border-radius: 10px;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+
+    &:hover {
+      transform: scale(1.03);
+      opacity: 0.92;
+    }
+  }
+
+  .nav-logo {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+    border-radius: 10px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: #ffffff;
+  }
+
+  .subtitle {
+    margin: 0.2rem 0 0;
+    font-size: 0.875rem;
+    color: #94a3b8;
+  }
+}
+
+.header-actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.toolbar {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+
+  .search-input {
+    flex: 1 1 260px;
+    background: #111827;
+    border: 1px solid #263349;
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 0.65rem 0.95rem;
+    font-size: 0.92rem;
+    outline: none;
+
+    &:focus {
+      border-color: #3b82f6;
+    }
+  }
+
+  .role-filter-select {
+    background: #111827;
+    border: 1px solid #263349;
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 0.65rem 0.95rem;
+    font-size: 0.92rem;
+    outline: none;
+
+    &:focus {
+      border-color: #3b82f6;
+    }
+  }
+}
+
+.loading-state {
+  text-align: center;
+  padding: 2.5rem;
+  color: #94a3b8;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+}
+
+.table-wrapper {
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  overflow-x: auto;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 0.9rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid #1e293b;
+    font-size: 0.92rem;
+  }
+
+  th {
+    background: #0f172a;
+    color: #94a3b8;
+    font-weight: 600;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  tbody tr:hover {
+    background: rgba(59, 130, 246, 0.06);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .empty-row {
+    text-align: center;
+    color: #94a3b8;
+    padding: 2rem;
+  }
+}
+
+.role-pill {
+  display: inline-block;
+  margin: 0.15rem 0.35rem 0.15rem 0;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.actions-cell {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.btn {
+  border: none;
+  border-radius: 10px;
+  padding: 0.6rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  &:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  &.btn-sm {
+    padding: 0.42rem 0.75rem;
+    font-size: 0.82rem;
+  }
+
+  &.btn-primary {
+    background: #2563eb;
+    color: #ffffff;
+
+    &:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+  }
+
+  &.btn-secondary {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+
+    &:hover:not(:disabled) {
+      background: #273549;
+    }
+  }
+
+  &.btn-danger {
+    background: rgba(220, 38, 38, 0.18);
+    color: #fca5a5;
+    border: 1px solid rgba(220, 38, 38, 0.45);
+
+    &:hover:not(:disabled) {
+      background: rgba(220, 38, 38, 0.3);
+    }
+  }
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(2, 6, 23, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 480px;
+  background: #111827;
+  border: 1px solid #263349;
+  border-radius: 16px;
+  padding: 1.5rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+
+  h2 {
+    margin: 0 0 1.2rem;
+    font-size: 1.15rem;
+    color: #ffffff;
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.86rem;
+    color: #cbd5e1;
+
+    input[type='text'],
+    input[type='email'],
+    input[type='password'] {
+      background: #0b1120;
+      border: 1px solid #263349;
+      border-radius: 10px;
+      padding: 0.65rem 0.85rem;
+      color: #f8fafc;
+      font-size: 0.92rem;
+      outline: none;
+
+      &:focus {
+        border-color: #3b82f6;
+      }
+    }
+  }
+}
+
+.roles-checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.75rem;
+  background: #0b1120;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+
+  .group-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #94a3b8;
+    margin-bottom: 0.2rem;
+  }
+
+  .checkbox-item {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.55rem;
+    cursor: pointer;
+    font-size: 0.88rem;
+    color: #f1f5f9;
+  }
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .employes-container {
+    padding: 1rem;
+  }
+
+  .page-header {
+    padding: 1rem;
+  }
+}

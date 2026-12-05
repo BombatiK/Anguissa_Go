@@ -19,9 +19,9 @@ public class StaffController {
         this.userRepository = userRepository;
     }
 
-    // 1. Récupérer la liste de tout le staff (Accessible aux rôles ADMIN ou STAFF)
+    // 1. Récupérer la liste de tout le staff (Accessible aux rôles ADMIN ou SUPER_ADMIN)
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<List<UserEntity>> getAllStaff() {
         List<UserEntity> staffList = userRepository.findAll();
         // Astuce : En production, veillez à renvoyer un DTO allégé 
@@ -31,7 +31,7 @@ public class StaffController {
 
     // 2. Récupérer un membre spécifique par son ID
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<UserEntity> getStaffById(@PathVariable Long id) {
         return userRepository.findById(id)
                 .map(ResponseEntity::ok)

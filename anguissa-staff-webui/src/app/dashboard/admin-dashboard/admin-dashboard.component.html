@@ -1,5 +1,5 @@
 <div class="dashboard-wrapper">
-  
+
   <!-- En-tête / Navbar -->
   <header class="navbar">
     <div class="navbar-brand">
@@ -16,7 +16,6 @@
     <div class="navbar-user" *ngIf="currentUser">
       <div class="user-info">
         <span class="user-name">{{ currentUser.username }}</span>
-        <span class="user-role">{{ currentUserRoles }}</span>
       </div>
       <button (click)="onLogout()" class="btn-logout">
         <span>Déconnexion</span>
@@ -26,18 +25,23 @@
 
   <!-- Contenu Principal -->
   <main class="dashboard-content">
-    
+
     <!-- Bannière de Bienvenue -->
     <section class="welcome-banner">
       <div class="welcome-text">
         <h1>Bonjour, {{ currentUser?.username }} 👋</h1>
-        <p>Aperçu en temps réel de votre réseau et de la gestion du personnel - {{ currentDate | date:'dd MMMM yyyy' }}</p>
+        <p>Aperçu en temps réel de votre réseau et de la gestion du personnel - {{ currentDate | date:'dd MMMM yyyy' }}
+        </p>
       </div>
       <div class="quick-actions">
         <button type="button" class="btn-action primary" (click)="ouvrirEtatMensuel()">Finance</button>
-        <button type="button" (click)="onRegister()" class="btn-action secondary">Register</button>
+        <button type="button" class="btn-action secondary" (click)="ouvrirProspection()">Prospection</button>
+        <button *ngIf="isSuperAdmin" type="button" (click)="onRegister()" class="btn-action secondary">Register</button>
         <button type="button" (click)="onManageClients()" class="btn-action secondary">
           {{ showClientDashboard ? 'Retour Vue Réseau' : 'Gérer les Clients' }}
+        </button>
+        <button *ngIf="isSuperAdmin" type="button" class="btn-action secondary" (click)="ouvrirDashboardEmployes()">
+          Employés
         </button>
       </div>
     </section>
@@ -46,7 +50,7 @@
     <ng-container *ngIf="!showClientDashboard; else clientDashboardView">
 
       <!-- Grille des Statistiques -->
-      <section class="stats-grid">
+      <section class="stats-grid" [class.is-loading]="isLoadingStats">
         <div class="stat-card" *ngFor="let stat of stats">
           <div class="stat-header">
             <span class="stat-label">{{ stat.label }}</span>
@@ -64,13 +68,13 @@
         <div class="section-header">
           <h2>📡 Utilisateurs Actifs sur le Réseau (MikroTik)</h2>
           <div class="header-actions">
-            <input
-              type="text"
-              [(ngModel)]="searchTerm"
-              placeholder="Filtrer par utilisateur, IP, MAC..."
-              class="search-input"
-            />
-            <button type="button" class="btn-refresh" (click)="loadMikrotikUsers()">Actualiser</button>
+            <input type="text" [(ngModel)]="searchTerm" placeholder="Filtrer par utilisateur, IP, MAC..."
+              class="search-input" />
+            <button type="button" class="btn-refresh" [disabled]="!hasMikrotikFilterOrSort"
+              (click)="resetMikrotikFilter()">
+              Réinitialiser
+            </button>
+            <button type="button" class="btn-refresh" (click)="refreshAll()">Actualiser</button>
           </div>
         </div>
 
@@ -93,15 +97,18 @@
                 </th>
                 <th (click)="sort('address')" class="sortable">
                   Adresse IP
-                  <span class="sort-icon" *ngIf="sortColumn === 'address'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                  <span class="sort-icon" *ngIf="sortColumn === 'address'">{{ sortDirection === 'asc' ? '▲' : '▼'
+                    }}</span>
                 </th>
                 <th (click)="sort('mac-address')" class="sortable">
                   Adresse MAC
-                  <span class="sort-icon" *ngIf="sortColumn === 'mac-address'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                  <span class="sort-icon" *ngIf="sortColumn === 'mac-address'">{{ sortDirection === 'asc' ? '▲' : '▼'
+                    }}</span>
                 </th>
                 <th (click)="sort('uptime')" class="sortable">
                   Temps de connexion
-                  <span class="sort-icon" *ngIf="sortColumn === 'uptime'">{{ sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                  <span class="sort-icon" *ngIf="sortColumn === 'uptime'">{{ sortDirection === 'asc' ? '▲' : '▼'
+                    }}</span>
                 </th>
                 <th>Trafic (Down / Up)</th>
               </tr>
@@ -138,8 +145,5 @@
 </div>
 
 <!-- Popup Register affichée par-dessus le dashboard -->
-<app-register 
-  *ngIf="showRegisterModal"
-  (closeModal)="onCloseRegisterModal()"
-  (userCreated)="onUserCreated($event)">
+<app-register *ngIf="showRegisterModal" (closeModal)="onCloseRegisterModal()" (userCreated)="onUserCreated($event)">
 </app-register>

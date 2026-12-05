@@ -269,7 +269,7 @@ public class ClientController {
     }
 
     @GetMapping("/profiles")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<List<String>> getHotspotProfiles() {
         try {
             List<String> profiles = mikroTikService.getHotspotUserProfiles();
@@ -283,7 +283,7 @@ public class ClientController {
     }
 
     @GetMapping("/profiles/debug")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<?> debugHotspotProfiles() {
         try {
             List<String> profiles = mikroTikService.getHotspotUserProfiles();
@@ -294,7 +294,7 @@ public class ClientController {
     }
 
     @PostMapping("/import-mikrotik")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> importFullFromMikroTik(
             @RequestParam(name = "purge", defaultValue = "true") boolean purge) {
@@ -346,7 +346,7 @@ public class ClientController {
     }
 
     @PostMapping("/sync-mikrotik")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> syncAllFromMikroTik() {
         try {
@@ -698,14 +698,14 @@ public class ClientController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<ClientEntity>> getAllClients() {
         return ResponseEntity.ok(clientRepository.findAllWithAbonnements());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<ClientEntity> getClientById(@PathVariable Long id) {
         return clientRepository.findById(id)
@@ -717,7 +717,7 @@ public class ClientController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> createClient(@RequestBody CreateClientWithAbonnementRequest clientRequest) {
         if (clientRequest.getNom() == null || clientRequest.getNom().isBlank()
@@ -927,7 +927,7 @@ public class ClientController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> updateClient(
             @PathVariable Long id,
@@ -1029,7 +1029,7 @@ public class ClientController {
     }
 
     @PostMapping("/{clientId}/prestataire/remboursement-dette")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> rembourserDetteMaterielle(
             @PathVariable Long clientId,
@@ -1363,7 +1363,7 @@ public class ClientController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> deleteClient(@PathVariable Long id) {
         if (!clientRepository.existsById(id)) {
@@ -1374,7 +1374,7 @@ public class ClientController {
     }
 
     @PostMapping("/{clientId}/desactiver")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> desactiverClient(@PathVariable Long clientId) {
         return clientRepository.findById(clientId)
@@ -1414,7 +1414,7 @@ public class ClientController {
     }
 
     @PostMapping("/{clientId}/activer")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> activerClient(@PathVariable Long clientId) {
         return clientRepository.findById(clientId)

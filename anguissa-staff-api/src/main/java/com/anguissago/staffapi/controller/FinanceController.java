@@ -60,7 +60,7 @@ public class FinanceController {
     }
 
     @GetMapping("/mensuel")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getResumeMensuel(
             @RequestParam(required = false) String mois) {
@@ -73,7 +73,7 @@ public class FinanceController {
     }
 
     @GetMapping("/mouvements")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getMouvements(
             @RequestParam(required = false) String mois,
@@ -83,7 +83,7 @@ public class FinanceController {
     }
 
     @GetMapping("/mensuel/mouvements")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getMouvementsMensuels(
             @RequestParam(required = false) String mois,
@@ -114,7 +114,7 @@ public class FinanceController {
     }
 
     @GetMapping("/tarifs")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<TarifDto>> getTarifs() {
         List<TarifDto> tarifs = packageTarifRepository.findAll()
@@ -126,7 +126,7 @@ public class FinanceController {
     }
 
     @PutMapping("/tarifs")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> sauvegarderTarif(@RequestBody TarifDto tarif) {
         if (tarif == null || tarif.getProfilOffre() == null || tarif.getProfilOffre().isBlank()) {
@@ -139,7 +139,7 @@ public class FinanceController {
     }
 
     @GetMapping("/prestataires")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<PrestataireDto>> getPrestataires() {
         List<PrestataireDto> liste = prestataireRepository.findAll()
@@ -151,7 +151,7 @@ public class FinanceController {
     }
 
     @PostMapping("/prestataires")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> creerPrestataire(@RequestBody PrestataireDto dto) {
         if (dto == null || dto.getNom() == null || dto.getNom().isBlank()) {
@@ -169,7 +169,7 @@ public class FinanceController {
     }
 
     @PutMapping("/prestataires/{id}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> mettreAJourPrestataire(
             @PathVariable Long id,
@@ -194,7 +194,7 @@ public class FinanceController {
     }
 
     @GetMapping("/transits")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getHistoriqueTransits(
             @RequestParam(required = false) String mois,
@@ -215,7 +215,7 @@ public class FinanceController {
     }
 
     @PostMapping("/transits")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
     @Transactional
     public ResponseEntity<?> enregistrerTransit(@RequestBody TransitPartenaireDto request) {
         if (request == null || request.getPrestataireId() == null) {
@@ -325,6 +325,6 @@ public class FinanceController {
                 && !"anonymousUser".equals(auth.getName())) {
             return auth.getName();
         }
-        return (auteurFourni != null && !auteurFourni.isBlank()) ? auteurFourni.trim() : "Staff / Admin";
+        return (auteurFourni != null && !auteurFourni.isBlank()) ? auteurFourni.trim() : "ADMIN / SUPER_ADMIN";
     }
 }

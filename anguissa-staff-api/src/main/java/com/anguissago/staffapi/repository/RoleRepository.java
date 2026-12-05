@@ -9,6 +9,6 @@ import java.util.Optional;
 
 @Repository
 public interface RoleRepository extends JpaRepository<RoleEntity, Long> {
-    // Permet de retrouver un rôle par son nom (ex: "ROLE_ADMIN" ou "ROLE_STAFF")
+    // Permet de retrouver un rôle par son nom (ex: "ROLE_ADMIN" ou "ROLE_SUPER_ADMIN")
     Optional<RoleEntity> findByName(ERole name);
 }

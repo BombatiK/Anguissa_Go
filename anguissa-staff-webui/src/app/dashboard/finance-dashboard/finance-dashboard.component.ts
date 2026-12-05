@@ -7,6 +7,8 @@ import { Subject, Subscription, catchError, concatMap, finalize, forkJoin, of, t
 import { environment } from '../../../environments/environment';
 import { ClientAbonnementService } from '../../services/client-abonnement.service';
 import { FinanceEventService } from '../../services/finance-event.service';
+import { UserProfile } from '../../models/user.model';
+import { AuthService } from '../../services/auth.service';
 
 export type VueFinanceType = 'partenaires' | 'etat-mensuel';
 
@@ -117,6 +119,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private readonly location = inject(Location);
   private readonly route = inject(ActivatedRoute);
   private readonly clientAbonnementService = inject(ClientAbonnementService);
+  private authService = inject(AuthService);
   private readonly financeEventService = inject(FinanceEventService);
   private readonly baseUrl = `${environment.apiUrl}/finance`;
   private readonly refreshTrigger$ = new Subject<void>();
@@ -128,7 +131,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private serviceFinanceSub: Subscription | null = null;
   private notificationTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private vueRouteInitialisee = false;
-
+  
   private readonly onVisibilityChange = (): void => {
     if (document.visibilityState === 'visible') {
       this.declencherActualisationResume();
@@ -147,7 +150,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     this.requeteMateriels().subscribe();
     this.requetePrestataires().subscribe();
   };
-
+ currentUser: UserProfile | null = null;
   vueActive: VueFinanceType = 'partenaires';
 
   moisSelectionne = new Date().toISOString().slice(0, 7);
@@ -203,7 +206,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     window.addEventListener('focus', this.onWindowFocus);
     window.addEventListener('finance:refresh', this.onFinanceRefreshEvent);
     window.addEventListener('finance:materiel-refresh', this.onMaterielRefreshEvent);
-
+    this.currentUser = this.authService.getCurrentUser();
     this.serviceMaterielSub = this.financeEventService.materielRefresh$.subscribe(() => {
       this.onMaterielRefreshEvent();
     });
@@ -530,7 +533,10 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   getOptionsBeneficiairesJournal(): string[] {
-    const beneficiaires = new Set<string>(['Promoteur']);
+    const beneficiaires = new Set<string>();
+    if (this.isSuperAdmin) {
+      beneficiaires.add('Promoteur');
+    }
     for (const pr of this.prestataires) {
       if (pr.nom && pr.nom.trim()) {
         beneficiaires.add(pr.nom.trim());
@@ -538,7 +544,11 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
     for (const m of this.tousMouvementsMois) {
       const b = (m.beneficiaireNom ?? this.determinerBeneficiaire(m)).trim();
-      if (b) {
+      if (b.toLowerCase() === 'promoteur') {
+        if (this.isSuperAdmin) {
+          beneficiaires.add('Promoteur');
+        }
+      } else if (b) {
         beneficiaires.add(b);
       }
     }
@@ -1275,4 +1285,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       this.notificationTimeoutId = null;
     }
   }
+  get isSuperAdmin(): boolean {
+  return this.currentUser?.roles.some((role) => role.name === 'ROLE_SUPER_ADMIN') ?? false;
+}
 }
