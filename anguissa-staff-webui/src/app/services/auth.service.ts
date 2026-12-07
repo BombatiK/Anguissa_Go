@@ -16,18 +16,14 @@ export interface SignupData {
   providedIn: 'root'
 })
 export class AuthService {
-  
   private http = inject(HttpClient);
   private platformId = inject(PLATFORM_ID);
-  
-  // URL de l'API backend
   private apiUrl = `${environment.apiUrl}/auth`;
 
   private currentUserSubject = new BehaviorSubject<UserProfile | null>(this.getStoredUser());
   public currentUser$ = this.currentUserSubject.asObservable();
 
   private getStoredUser(): UserProfile | null {
-    // Vérification de la plateforme pour éviter les erreurs SSR (Server-Side Rendering)
     if (!isPlatformBrowser(this.platformId)) {
       return null;
     }
@@ -36,19 +32,16 @@ export class AuthService {
       return userJson ? JSON.parse(userJson) : null;
     } catch (e) {
       console.error('Erreur lors de la lecture du stockage local', e);
-      this.logout();
       return null;
     }
   }
 
-  /**
-   * Enregistre un nouveau membre du staff / admin
-   */
   register(signupData: SignupData): Observable<any> {
     return this.http.post(`${this.apiUrl}/register`, signupData, {
-      responseType: 'text' // Utilisé car votre backend renvoie une simple chaîne de texte "Utilisateur enregistré avec succès !"
+      responseType: 'text'
     });
   }
+
   login(username: string, password: string): Observable<UserProfile> {
     return this.http.post<UserProfile>(`${this.apiUrl}/login`, { username, password })
       .pipe(
@@ -80,10 +73,16 @@ export class AuthService {
   }
 
   getCurrentUser(): UserProfile | null {
+    if (!this.currentUserSubject.value) {
+      const stored = this.getStoredUser();
+      if (stored) {
+        this.currentUserSubject.next(stored);
+      }
+    }
     return this.currentUserSubject.value;
   }
 
   isAuthenticated(): boolean {
-    return !!this.getToken();
+    return Boolean(this.getToken());
   }
 }

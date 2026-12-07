@@ -79,7 +79,16 @@ public class SecurityConfiguration {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:4250", "http://localhost:4200", "http://10.255.247.2")); // URLs Angular
+        configuration.setAllowedOrigins(List.of("http://localhost:4250", 
+                                                "http://localhost:4200", 
+                                                "http://10.255.247.2", 
+                                                "http://10.255.247.3", 
+                                                "http://57.131.145.104:8081", 
+                                                "https://57.131.145.104",
+                                                "http://192.168.216.*",
+                                                "http://192.168.216.*:*",
+                                                "https://192.168.216.*",
+                                                "https://192.168.216.*:*")); // URLs Angular
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

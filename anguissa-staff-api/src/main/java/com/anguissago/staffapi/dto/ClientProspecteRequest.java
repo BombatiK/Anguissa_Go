@@ -22,7 +22,7 @@ public record ClientProspecteRequest(
         String email,
 
         @Size(max = 30)
-        String macAdresse,
+        String creePar,
 
         @Size(max = 100)
         String positionGps,

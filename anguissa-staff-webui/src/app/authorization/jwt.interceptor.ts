@@ -4,28 +4,45 @@ import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 
+let isLoggingOut = false;
+
 export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = inject(AuthService);
   const router = inject(Router);
   const token = authService.getToken();
 
-  // Cloner la requête et ajouter le header Authorization si le token existe
+  const isAuthEndpoint =
+    req.url.includes('/auth/login') ||
+    req.url.includes('/auth/register') ||
+    req.url.includes('/auth/refresh');
+
   let authReq = req;
-  if (token) {
+  if (token && !isAuthEndpoint && !req.headers.has('Authorization')) {
     authReq = req.clone({
       setHeaders: {
-        Authorization: `Bearer ${token}`
-      }
+        Authorization: `Bearer ${token}`,
+      },
     });
   }
 
-  // Traiter la requête et intercepter les erreurs d'expiration de token (401)
   return next(authReq).pipe(
     catchError((error: HttpErrorResponse) => {
-      if (error.status === 401) {
-        // Déconnexion et redirection si le token est expiré/invalide
-        authService.logout();
-        router.navigate(['/login']);
+      if (error.status === 401 && !isAuthEndpoint && token) {
+        if (!isLoggingOut) {
+          isLoggingOut = true;
+          const currentUrl = router.url;
+          authService.logout();
+
+          if (!currentUrl.startsWith('/login')) {
+            router.navigate(['/login'], {
+              queryParams: currentUrl ? { returnUrl: currentUrl } : undefined,
+            });
+          }
+
+          setTimeout(() => {
+            isLoggingOut = false;
+          }, 1000);
+        }
       }
       return throwError(() => error);
     })

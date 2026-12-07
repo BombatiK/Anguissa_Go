@@ -25,7 +25,7 @@ public interface ClientProspecteRepository extends JpaRepository<ClientProspecte
                 LOWER(p.prenom) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR
                 LOWER(p.telephone) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR
                 LOWER(COALESCE(p.email, '')) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR
-                LOWER(COALESCE(p.macAdresse, '')) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR
+                LOWER(COALESCE(p.creePar, '')) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR
                 LOWER(COALESCE(p.positionGps, '')) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR
                 LOWER(COALESCE(p.commentaire, '')) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%'))
               )

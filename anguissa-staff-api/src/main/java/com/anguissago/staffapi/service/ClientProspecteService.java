@@ -65,7 +65,7 @@ public class ClientProspecteService {
         entity.setPrenom(request.prenom().trim());
         entity.setTelephone(request.telephone().trim());
         entity.setEmail(nettoyerOptionnel(request.email()));
-        entity.setMacAdresse(nettoyerOptionnel(request.macAdresse()));
+        entity.setCreePar(nettoyerOptionnel(request.creePar()));
         entity.setPositionGps(nettoyerOptionnel(request.positionGps()));
         if (request.statutProspection() != null) {
             entity.setStatutProspection(request.statutProspection());

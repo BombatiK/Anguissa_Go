@@ -26,6 +26,15 @@ export const routes: Routes = [
     data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] },
   },
   {
+    path: 'clients',
+    loadComponent: () =>
+      import('./dashboard/client/client.component').then(
+        (m) => m.ClientDashboardComponent
+      ),
+    canActivate: [authGuard, prospectionOnlyGuard],
+    data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] },
+  },
+  {
     path: 'register',
     loadComponent: () =>
       import('./register/register.component').then((m) => m.RegisterComponent),

@@ -1,7 +1,8 @@
 import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { Router } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import * as L from 'leaflet';
 import {
@@ -94,6 +95,8 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   private readonly financeEventService = inject(FinanceEventService);
   private readonly http = inject(HttpClient);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly location = inject(Location);
+  private readonly router = inject(Router);
 
   private static readonly DUREE_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
   private static readonly SEUIL_ROUGE_CLAIR_JOURS = 3;
@@ -210,6 +213,14 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     this.detruireCartePicker();
   }
 
+  retourPagePrecedente(): void {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      this.location.back();
+    } else {
+      this.router.navigate([this.isAdmin ? '/admin/dashboard' : '/staff/dashboard']);
+    }
+  }
+
   private verifierRoleAdmin(): void {
     const rawUser =
       localStorage.getItem('user') ||
@@ -259,9 +270,15 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     this.isAdmin = roles.some((r) => {
       const normalized = String(r).toUpperCase();
-      return normalized === 'SUPER_ADMIN' || normalized === 'ROLE_SUPER_ADMIN' || normalized === 'ADMIN' || normalized === 'ROLE_ADMIN' || normalized.includes('ADMIN');
+      return (
+        normalized === 'SUPER_ADMIN' ||
+        normalized === 'ROLE_SUPER_ADMIN' ||
+        normalized === 'ADMIN' ||
+        normalized === 'ROLE_ADMIN' ||
+        normalized.includes('ADMIN')
+      );
     });
-    
+
     this.isSuperAdmin = roles.some((r) => {
       const normalized = String(r).toUpperCase();
       return normalized === 'SUPER_ADMIN' || normalized === 'ROLE_SUPER_ADMIN';
@@ -1055,7 +1072,6 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Si le client n'a pas de prestataire renseigné, renouvellement direct sans popup
     if (!this.aUnPrestataireRenseigne(client)) {
       this.executerRenouvellementPlus30Jours(client, abo, 'VIREMENT_CLIENT');
       return;
@@ -1147,7 +1163,6 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     let partPrestataire = 0;
 
     if (estPrestataire && this.renewalModal.modeEncaissement === 'VIREMENT_PRESTATAIRE') {
-      // Le prestataire a déjà encaissé sa part chez le client et reverse uniquement la part du promoteur
       partPromoteur = Math.round((montant * (100 - taux)) / 100);
       partPrestataire = 0;
     } else if (estPrestataire) {

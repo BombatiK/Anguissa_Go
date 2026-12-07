@@ -33,8 +33,8 @@ public class ClientProspecteEntity {
     @Column(length = 160)
     private String email;
 
-    @Column(name = "mac_adresse", length = 30)
-    private String macAdresse;
+    @Column(name = "cree_par", length = 30)
+    private String creePar;
 
     @Column(name = "position_gps", length = 100)
     private String positionGps;
@@ -54,11 +54,14 @@ public class ClientProspecteEntity {
 
     @PrePersist
     protected void onCreate() {
+        normaliserChamps();
         OffsetDateTime now = OffsetDateTime.now();
         if (this.dateProspection == null) {
             this.dateProspection = now;
         }
-        this.dateMiseAJour = now;
+        if (this.dateMiseAJour == null) {
+            this.dateMiseAJour = now;
+        }
         if (this.statutProspection == null) {
             this.statutProspection = EStatutProspection.NOUVEAU;
         }
@@ -66,7 +69,29 @@ public class ClientProspecteEntity {
 
     @PreUpdate
     protected void onUpdate() {
+        normaliserChamps();
         this.dateMiseAJour = OffsetDateTime.now();
+        if (this.statutProspection == null) {
+            this.statutProspection = EStatutProspection.NOUVEAU;
+        }
+    }
+
+    private void normaliserChamps() {
+        this.nom = clean(this.nom);
+        this.prenom = clean(this.prenom);
+        this.telephone = clean(this.telephone);
+        this.email = clean(this.email);
+        this.creePar = clean(this.creePar);
+        this.positionGps = clean(this.positionGps);
+        this.commentaire = clean(this.commentaire);
+    }
+
+    private String clean(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     public Long getId() {
@@ -109,12 +134,20 @@ public class ClientProspecteEntity {
         this.email = email;
     }
 
-    public String getMacAdresse() {
-        return macAdresse;
+    public String getCreePar() {
+        return creePar;
     }
 
-    public void setMacAdresse(String macAdresse) {
-        this.macAdresse = macAdresse;
+    public void setCreePar(String creePar) {
+        this.creePar = creePar;
+    }
+
+    public String getCreatedBy() {
+        return creePar;
+    }
+
+    public String getGroupe() {
+        return creePar;
     }
 
     public String getPositionGps() {

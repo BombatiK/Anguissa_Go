@@ -24,7 +24,7 @@
       >
         <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="nav-logo" />
       </a>
-      <div>
+      <div class="brand-text">
         <h1>Anguissa Staff — Prospection Terrain</h1>
         <p class="subtitle">Enregistrement des clients prospectés (sans abonnement ni engagement immédiat)</p>
       </div>
@@ -44,101 +44,163 @@
     </div>
   </header>
 
-  <section class="toolbar">
-    <input
-      type="text"
-      class="search-input"
-      [(ngModel)]="searchQuery"
-      (ngModelChange)="appliquerFiltres()"
-      placeholder="Rechercher par nom, prénom, téléphone, MAC, email, GPS ou commentaire..."
-    />
+  <section class="network-overview-section prospection-table-section">
+    <div class="section-header">
+      <h2>📋 Liste des Clients Prospectés</h2>
+      <div class="toolbar">
+        <input
+          type="text"
+          class="search-input"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="appliquerFiltres()"
+          placeholder="Rechercher par nom, prénom, téléphone, enregistré par, email, GPS ou commentaire..."
+        />
 
-    <div class="filter-buttons">
-      <button type="button" [class.active]="filtreStatut === 'TOUS'" (click)="filtreStatut = 'TOUS'; appliquerFiltres()">Tous</button>
-      <button type="button" [class.active]="filtreStatut === 'NOUVEAU'" (click)="filtreStatut = 'NOUVEAU'; appliquerFiltres()">Nouveaux</button>
-      <button type="button" [class.active]="filtreStatut === 'A_RELANCER'" (click)="filtreStatut = 'A_RELANCER'; appliquerFiltres()">À relancer</button>
-      <button type="button" [class.active]="filtreStatut === 'INTERESSE'" (click)="filtreStatut = 'INTERESSE'; appliquerFiltres()">Intéressés</button>
-      <button type="button" [class.active]="filtreStatut === 'CONVERTI'" (click)="filtreStatut = 'CONVERTI'; appliquerFiltres()">Convertis</button>
+        <div class="filter-buttons">
+          <button
+            type="button"
+            class="filter-btn"
+            [class.active]="filtreStatut === 'TOUS'"
+            (click)="filtreStatut = 'TOUS'; appliquerFiltres()"
+          >
+            Tous
+          </button>
+          <button
+            type="button"
+            class="filter-btn"
+            [class.active]="filtreStatut === 'NOUVEAU'"
+            (click)="filtreStatut = 'NOUVEAU'; appliquerFiltres()"
+          >
+            Nouveaux
+          </button>
+          <button
+            type="button"
+            class="filter-btn"
+            [class.active]="filtreStatut === 'A_RELANCER'"
+            (click)="filtreStatut = 'A_RELANCER'; appliquerFiltres()"
+          >
+            À relancer
+          </button>
+          <button
+            type="button"
+            class="filter-btn"
+            [class.active]="filtreStatut === 'INTERESSE'"
+            (click)="filtreStatut = 'INTERESSE'; appliquerFiltres()"
+          >
+            Intéressés
+          </button>
+          <button
+            type="button"
+            class="filter-btn"
+            [class.active]="filtreStatut === 'CONVERTI'"
+            (click)="filtreStatut = 'CONVERTI'; appliquerFiltres()"
+          >
+            Convertis
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="btn-refresh"
+          [disabled]="!hasActiveFilter"
+          (click)="reinitialiserFiltres()"
+        >
+          Réinitialiser
+        </button>
+      </div>
     </div>
 
-    <button
-      type="button"
-      class="btn btn-sm btn-secondary"
-      [disabled]="!hasActiveFilter"
-      (click)="reinitialiserFiltres()"
-    >
-      Réinitialiser
-    </button>
+    <div *ngIf="loading" class="loading-state">Chargement des prospects...</div>
+
+    <div class="table-responsive" *ngIf="!loading">
+      <table class="data-table prospects-table">
+        <thead>
+          <tr>
+            <th style="width: 50px;">#</th>
+            <th>Prospect</th>
+            <th>Contact</th>
+            <th>Enregistré par</th>
+            <th>GPS</th>
+            <th>Statut</th>
+            <th>Commentaire</th>
+            <th>Date</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let p of filteredProspects; let i = index">
+            <td><span class="row-index">{{ i + 1 }}</span></td>
+            <td><strong>{{ p.prenom }} {{ p.nom }}</strong></td>
+            <td>
+              <div>{{ p.telephone }}</div>
+              <div *ngIf="p.email"><small class="contact-email">{{ p.email }}</small></div>
+            </td>
+            <td>
+              <span class="group-badge">{{ getEnregistrePar(p) }}</span>
+            </td>
+            <td>
+              <a
+                *ngIf="p.positionGps; else noGps"
+                href="javascript:void(0)"
+                class="gps-link"
+                (click)="ouvrirPositionDansGoogleMaps(p.positionGps, $event)"
+              >
+                <code>{{ p.positionGps }}</code>
+              </a>
+              <ng-template #noGps><small class="muted-label">—</small></ng-template>
+            </td>
+            <td>
+              <span class="status-badge" [ngClass]="getStatutClass(p.statutProspection)">
+                {{ getLibelleStatut(p.statutProspection) }}
+              </span>
+            </td>
+            <td class="comment-cell">{{ p.commentaire || '—' }}</td>
+            <td>{{ p.dateProspection ? (p.dateProspection | date:'dd/MM/yyyy') : '—' }}</td>
+            <td class="actions-cell">
+              <button
+                type="button"
+                class="btn btn-sm btn-secondary"
+                [disabled]="!peutModifierOuSupprimer(p)"
+                [attr.title]="
+                  peutModifierOuSupprimer(p)
+                    ? 'Modifier ce prospect'
+                    : 'Action réservée au créateur de cet enregistrement'
+                "
+                (click)="ouvrirEditionProspect(p)"
+              >
+                Modifier
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-danger"
+                [disabled]="deletingId === p.id || !peutModifierOuSupprimer(p)"
+                [attr.title]="
+                  peutModifierOuSupprimer(p)
+                    ? 'Supprimer ce prospect'
+                    : 'Action réservée au créateur de cet enregistrement'
+                "
+                (click)="supprimerProspect(p)"
+              >
+                {{ deletingId === p.id ? '...' : 'Suppr.' }}
+              </button>
+              <button
+                *ngIf="isAdminOrSuperAdmin"
+                type="button"
+                class="btn btn-sm btn-primary btn-convert-full"
+                (click)="convertirEnClient(p)"
+              >
+                Convertir en client
+              </button>
+            </td>
+          </tr>
+
+          <tr *ngIf="filteredProspects.length === 0">
+            <td colspan="9" class="empty-row">Aucun client prospecté trouvé.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
-
-  <div *ngIf="loading" class="loading-state">Chargement des prospects...</div>
-
-  <div class="table-wrapper" *ngIf="!loading">
-    <table class="prospects-table">
-      <thead>
-        <tr>
-          <th>#</th>
-          <th>Prospect</th>
-          <th>Contact</th>
-          <th>MAC</th>
-          <th>GPS</th>
-          <th>Statut</th>
-          <th>Commentaire</th>
-          <th>Date</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr *ngFor="let p of filteredProspects; let i = index">
-          <td>{{ i + 1 }}</td>
-          <td><strong>{{ p.prenom }} {{ p.nom }}</strong></td>
-          <td>
-            <div>{{ p.telephone }}</div>
-            <div *ngIf="p.email"><small>{{ p.email }}</small></div>
-          </td>
-          <td>
-            <code *ngIf="p.macAdresse; else noMac">{{ p.macAdresse }}</code>
-            <ng-template #noMac><small>—</small></ng-template>
-          </td>
-          <td>
-            <a
-              *ngIf="p.positionGps; else noGps"
-              href="javascript:void(0)"
-              class="gps-link"
-              (click)="ouvrirPositionDansGoogleMaps(p.positionGps, $event)"
-            >
-              {{ p.positionGps }}
-            </a>
-            <ng-template #noGps><small>—</small></ng-template>
-          </td>
-          <td>
-            <span class="status-badge" [ngClass]="getStatutClass(p.statutProspection)">
-              {{ getLibelleStatut(p.statutProspection) }}
-            </span>
-          </td>
-          <td class="comment-cell">{{ p.commentaire || '—' }}</td>
-          <td>{{ p.dateProspection ? (p.dateProspection | date:'dd/MM/yyyy') : '—' }}</td>
-          <td class="actions-cell">
-            <button type="button" class="btn btn-sm btn-secondary" (click)="ouvrirEditionProspect(p)">
-              Modifier
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-danger"
-              [disabled]="deletingId === p.id"
-              (click)="supprimerProspect(p)"
-            >
-              {{ deletingId === p.id ? '...' : 'Suppr.' }}
-            </button>
-          </td>
-        </tr>
-
-        <tr *ngIf="filteredProspects.length === 0">
-          <td colspan="9" class="empty-row">Aucun client prospecté trouvé.</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
 
   <!-- Masque de création / modification d'un client prospecté -->
   <div class="modal-backdrop" *ngIf="showProspectModal" (click)="fermerModal()">
@@ -156,16 +218,6 @@
 
         <label>Téléphone *
           <input type="text" [(ngModel)]="prospectForm.telephone" name="telephone" required />
-        </label>
-
-        <label>Adresse MAC
-          <input
-            type="text"
-            maxlength="30"
-            [(ngModel)]="prospectForm.macAdresse"
-            name="macAdresse"
-            placeholder="ex: 14:AD:CA:B9:9C:00"
-          />
         </label>
 
         <label>Email
@@ -210,6 +262,121 @@
           <button type="button" class="btn btn-secondary" (click)="fermerModal()">Annuler</button>
           <button type="submit" class="btn btn-primary" [disabled]="saving">
             {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Masque de conversion d'un prospect en client (sur place, sans quitter la page) -->
+  <div class="modal-backdrop" *ngIf="showConversionModal" (click)="fermerConversionModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <h2>Convertir le prospect en client</h2>
+
+      <form (ngSubmit)="validerConversionEnClient()">
+        <label>Nom *
+          <input type="text" [(ngModel)]="conversionForm.nom" name="convNom" required />
+        </label>
+
+        <label>Prénom *
+          <input type="text" [(ngModel)]="conversionForm.prenom" name="convPrenom" required />
+        </label>
+
+        <label>Téléphone *
+          <input type="text" [(ngModel)]="conversionForm.telephone" name="convTelephone" required />
+        </label>
+
+        <label>Adresse MAC
+          <input
+            type="text"
+            maxlength="30"
+            [(ngModel)]="conversionForm.macAdresse"
+            name="convMacAdresse"
+            placeholder="ex: 14:AD:CA:B9:9C:00"
+          />
+        </label>
+
+        <label>Profil Hotspot / Offre
+          <select [(ngModel)]="conversionForm.profilOffre" name="convProfilOffre">
+            <option value="">-- Choisir une offre --</option>
+            <option *ngFor="let offre of offresDisponibles" [value]="offre">{{ offre }}</option>
+          </select>
+        </label>
+
+        <label>Email
+          <input type="email" [(ngModel)]="conversionForm.email" name="convEmail" />
+        </label>
+
+        <label>Position GPS
+          <div class="gps-input-row">
+            <input
+              type="text"
+              [(ngModel)]="conversionForm.positionGps"
+              name="convPositionGps"
+              placeholder="ex: 3.8480, 11.5021"
+            />
+            <button type="button" class="btn btn-sm btn-secondary" (click)="ouvrirSelecteurCarte()">
+              Carte
+            </button>
+          </div>
+        </label>
+
+        <label>Appartenance du client *
+          <select
+            [(ngModel)]="conversionForm.sourceType"
+            name="convSourceType"
+            (change)="onConversionSourceTypeChange()"
+          >
+            <option value="PROMOTEUR">Promoteur (100%)</option>
+            <option value="PRESTATAIRE">Prestataire (Commission)</option>
+          </select>
+        </label>
+
+        <label *ngIf="conversionForm.sourceType === 'PRESTATAIRE'">Prestataire référent *
+          <select [(ngModel)]="conversionForm.prestataireId" name="convPrestataireId" required>
+            <option [ngValue]="null">-- Choisir un prestataire --</option>
+            <option *ngFor="let pr of prestatairesDisponibles" [ngValue]="pr.id">
+              {{ pr.nom }} ({{ pr.pourcentageCommission }}%)
+            </option>
+          </select>
+        </label>
+
+        <ng-container *ngIf="conversionForm.sourceType === 'PRESTATAIRE'">
+          <label>
+            <input
+              type="checkbox"
+              [(ngModel)]="convMaterielPrisChezPromoteur"
+              name="convMaterielPrisChezPromoteur"
+            />
+            Matériel pris chez le promoteur (à verser ensuite au promoteur)
+          </label>
+
+          <ng-container *ngIf="convMaterielPrisChezPromoteur">
+            <label>Montant à verser au promoteur (FCFA) *
+              <input
+                type="text"
+                inputmode="numeric"
+                [(ngModel)]="convMontantAVerserPromoteur"
+                name="convMontantAVerserPromoteur"
+                placeholder="ex: 15000"
+                required
+              />
+            </label>
+            <label>Détail matériel / rappel recouvrement
+              <input
+                type="text"
+                [(ngModel)]="convMotifMaterielPromoteur"
+                name="convMotifMaterielPromoteur"
+                placeholder="ex: ONU + jarretière (installation terminée, versement en attente)"
+              />
+            </label>
+          </ng-container>
+        </ng-container>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" (click)="fermerConversionModal()">Annuler</button>
+          <button type="submit" class="btn btn-primary" [disabled]="convertingClient">
+            {{ convertingClient ? 'Création...' : 'Créer le client' }}
           </button>
         </div>
       </form>
