@@ -98,7 +98,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   private readonly location = inject(Location);
   private readonly router = inject(Router);
 
-  private static readonly DUREE_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
+  private static readonly JOURS_RENOUVELLEMENT = 30;
+  private static readonly DUREE_CYCLE_MS =
+    ClientDashboardComponent.JOURS_RENOUVELLEMENT * 24 * 60 * 60 * 1000;
   private static readonly SEUIL_ROUGE_CLAIR_JOURS = 3;
   private static readonly SEUIL_ORANGE_POURCENTAGE = 50;
 
@@ -701,6 +703,31 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     );
   }
 
+  /**
+   * Règle métier de renouvellement (+30 jours) :
+   * - Si le client est encore actif (non suspendu et expiration > date du jour) :
+   *   nouvelle expiration = date d'expiration actuelle + 30 jours.
+   * - Sinon (client expiré ou inactif/suspendu) :
+   *   nouvelle expiration = date du jour de renouvellement + 30 jours.
+   */
+  calculerNouvelleExpirationRenouvellement(
+    client: Client,
+    abo: Abonnement | null,
+    dateRenouvellementMs: number = Date.now()
+  ): { nouvelleExpirationIso: string; baseUtilisee: 'EXPIRATION' | 'RENOUVELLEMENT' } {
+    const suspendu = this.isClientSuspendu(client);
+    const expMs = abo?.expiration ? new Date(abo.expiration).getTime() : NaN;
+    const clientEncoreActif = !suspendu && !Number.isNaN(expMs) && expMs > dateRenouvellementMs;
+
+    const baseMs = clientEncoreActif ? expMs : dateRenouvellementMs;
+    const nouvelleExpirationMs = baseMs + ClientDashboardComponent.DUREE_CYCLE_MS;
+
+    return {
+      nouvelleExpirationIso: new Date(nouvelleExpirationMs).toISOString(),
+      baseUtilisee: clientEncoreActif ? 'EXPIRATION' : 'RENOUVELLEMENT',
+    };
+  }
+
   basculerSuspensionClient(client: Client): void {
     if (!client.id || this.disablingClientId === client.id) {
       return;
@@ -1229,8 +1256,23 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const maintenantMs = Date.now();
+    const { nouvelleExpirationIso, baseUtilisee } = this.calculerNouvelleExpirationRenouvellement(
+      client,
+      abo,
+      maintenantMs
+    );
+    const activationIso =
+      baseUtilisee === 'RENOUVELLEMENT'
+        ? new Date(maintenantMs).toISOString()
+        : abo.activation ?? new Date(maintenantMs).toISOString();
+
     const payload: Record<string, unknown> = {
-      jours: 30,
+      jours: ClientDashboardComponent.JOURS_RENOUVELLEMENT,
+      expiration: nouvelleExpirationIso,
+      nouvelleExpiration: nouvelleExpirationIso,
+      activation: activationIso,
+      baseRenouvellement: baseUtilisee,
       modeEncaissement,
       sourceEncaissement: modeEncaissement,
       virementVenantPrestataire: modeEncaissement === 'VIREMENT_PRESTATAIRE',
@@ -1245,83 +1287,137 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     }
 
     this.renewingAboId = abo.id;
-    this.clientService.renouvelerAbonnement30Jours(abo.id, payload as { jours: number }).subscribe({
+    const aboId = abo.id;
+
+    this.clientService.renouvelerAbonnement30Jours(aboId, payload as { jours: number }).subscribe({
       next: (res: unknown) => {
-        this.renewingAboId = null;
-        const suffixeMode =
-          modeEncaissement === 'VIREMENT_PRESTATAIRE' && partPromoteurFcfa !== undefined
-            ? ` (virement prestataire — part promoteur : ${partPromoteurFcfa} FCFA)`
-            : '';
-        this.afficherToast(
-          `Abonnement renouvelé (+30 jours) pour ${client.nom} ${client.prenom}${suffixeMode}.`,
-          'success'
-        );
-
         const resObj = res as { abonnement?: Abonnement } | null;
-        const aboMisAJour = resObj?.abonnement;
+        const aboBackend = resObj?.abonnement;
 
-        const appliquerAbonnementLocal = (listeAbos: Abonnement[]): Abonnement[] => {
-          if (!aboMisAJour?.id) {
-            return listeAbos;
+        // Sécurisation contre un éventuel double +30j (60j) côté backend :
+        // si la date retournée dépasse la cible calculée de plus de 24h, on force la persistance de nouvelleExpirationIso.
+        const backendExpMs = aboBackend?.expiration ? new Date(aboBackend.expiration).getTime() : NaN;
+        const cibleExpMs = new Date(nouvelleExpirationIso).getTime();
+        const depassementExcessif =
+          !Number.isNaN(backendExpMs) && backendExpMs - cibleExpMs > 24 * 60 * 60 * 1000;
+
+        const finaliserEtatEtPersistance = (aboPersiste: Abonnement) => {
+          this.renewingAboId = null;
+          const suffixeMode =
+            modeEncaissement === 'VIREMENT_PRESTATAIRE' && partPromoteurFcfa !== undefined
+              ? ` (virement prestataire — part promoteur : ${partPromoteurFcfa} FCFA)`
+              : '';
+          const baseLibelle =
+            baseUtilisee === 'EXPIRATION' ? 'expiration + 30 j' : 'renouvellement + 30 j';
+          this.afficherToast(
+            `Abonnement renouvelé (${baseLibelle}) pour ${client.nom} ${client.prenom}${suffixeMode}.`,
+            'success'
+          );
+
+          const appliquerAbonnementLocal = (listeAbos: Abonnement[]): Abonnement[] => {
+            if (!aboPersiste?.id) {
+              return listeAbos;
+            }
+            const existe = listeAbos.some((a) => a.id === aboPersiste.id);
+            return existe
+              ? listeAbos.map((a) => (a.id === aboPersiste.id ? { ...a, ...aboPersiste } : a))
+              : [aboPersiste, ...listeAbos];
+          };
+
+          const abosTemporaires = appliquerAbonnementLocal(client.abonnements ?? []);
+          client.abonnements = abosTemporaires;
+          const clientMeta = client as ClientWithMeta;
+          clientMeta.disabled = false;
+          clientMeta.actif = true;
+          clientMeta['active'] = true;
+          clientMeta['enabled'] = true;
+          clientMeta['desactive'] = false;
+          clientMeta['statut'] = 'ACTIF';
+
+          this.clients = this.clients.map((c) =>
+            c.id === client.id
+              ? ({
+                  ...c,
+                  disabled: false,
+                  actif: true,
+                  active: true,
+                  enabled: true,
+                  desactive: false,
+                  statut: 'ACTIF',
+                  abonnements: [...abosTemporaires],
+                } as Client)
+              : c
+          );
+          this.appliquerFiltres();
+          this.notifierFinanceRefresh();
+
+          if (client.id) {
+            this.clientService.getAbonnementsByClient(client.id).subscribe({
+              next: (abos) => {
+                const propresAbos = [...(abos ?? [])];
+                client.abonnements = propresAbos;
+                this.clients = this.clients.map((c) =>
+                  c.id === client.id
+                    ? ({
+                        ...c,
+                        disabled: false,
+                        actif: true,
+                        active: true,
+                        enabled: true,
+                        desactive: false,
+                        statut: 'ACTIF',
+                        abonnements: propresAbos,
+                      } as Client)
+                    : c
+                );
+                this.appliquerFiltres();
+                this.notifierFinanceRefresh();
+              },
+            });
+          } else {
+            this.chargerClients(true);
           }
-          const existe = listeAbos.some((a) => a.id === aboMisAJour.id);
-          return existe
-            ? listeAbos.map((a) => (a.id === aboMisAJour.id ? { ...a, ...aboMisAJour } : a))
-            : [aboMisAJour, ...listeAbos];
         };
 
-        const abosTemporaires = appliquerAbonnementLocal(client.abonnements ?? []);
-        client.abonnements = abosTemporaires;
-        const clientMeta = client as ClientWithMeta;
-        clientMeta.disabled = false;
-        clientMeta.actif = true;
-        clientMeta['active'] = true;
-        clientMeta['enabled'] = true;
-        clientMeta['desactive'] = false;
-        clientMeta['statut'] = 'ACTIF';
+        const aboNormalise: Abonnement = {
+          ...(aboBackend ?? abo),
+          id: aboId,
+          profilOffre: aboBackend?.profilOffre ?? abo.profilOffre,
+          activation:
+            baseUtilisee === 'RENOUVELLEMENT'
+              ? activationIso
+              : (aboBackend?.activation ?? activationIso),
+          expiration:
+            !aboBackend?.expiration || depassementExcessif
+              ? nouvelleExpirationIso
+              : aboBackend.expiration,
+          puissanceSignal: aboBackend?.puissanceSignal ?? abo.puissanceSignal,
+          commentaire: aboBackend?.commentaire ?? abo.commentaire,
+        };
 
-        this.clients = this.clients.map((c) =>
-          c.id === client.id
-            ? ({
-                ...c,
-                disabled: false,
-                actif: true,
-                active: true,
-                enabled: true,
-                desactive: false,
-                statut: 'ACTIF',
-                abonnements: [...abosTemporaires],
-              } as Client)
-            : c
-        );
-        this.appliquerFiltres();
-        this.notifierFinanceRefresh();
-
-        if (client.id) {
-          this.clientService.getAbonnementsByClient(client.id).subscribe({
-            next: (abos) => {
-              const propresAbos = [...(abos ?? [])];
-              client.abonnements = propresAbos;
-              this.clients = this.clients.map((c) =>
-                c.id === client.id
-                  ? ({
-                      ...c,
-                      disabled: false,
-                      actif: true,
-                      active: true,
-                      enabled: true,
-                      desactive: false,
-                      statut: 'ACTIF',
-                      abonnements: propresAbos,
-                    } as Client)
-                  : c
-              );
-              this.appliquerFiltres();
-              this.notifierFinanceRefresh();
-            },
-          });
+        if (!aboBackend?.expiration || depassementExcessif) {
+          this.clientService
+            .updateAbonnement(aboId, {
+              profilOffre: aboNormalise.profilOffre,
+              activation: aboNormalise.activation,
+              expiration: nouvelleExpirationIso,
+              puissanceSignal: aboNormalise.puissanceSignal,
+              commentaire: aboNormalise.commentaire,
+            })
+            .subscribe({
+              next: (updatedAbo) => {
+                finaliserEtatEtPersistance({
+                  ...aboNormalise,
+                  ...(updatedAbo ?? {}),
+                  expiration: nouvelleExpirationIso,
+                });
+              },
+              error: () => {
+                finaliserEtatEtPersistance(aboNormalise);
+              },
+            });
         } else {
-          this.chargerClients(true);
+          finaliserEtatEtPersistance(aboNormalise);
         }
       },
       error: (err) => {

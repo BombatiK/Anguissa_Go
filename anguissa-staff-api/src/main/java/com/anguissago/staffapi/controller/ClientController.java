@@ -50,6 +50,7 @@ import com.anguissago.staffapi.service.WahaNotificationService;
 @CrossOrigin(origins = "*", maxAge = 3600)
 public class ClientController {
 
+    private static final int DUREE_ABONNEMENT_JOURS = 30;
     private static final DateTimeFormatter COMMENT_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final List<DateTimeFormatter> COMMENT_EXPIRATION_FORMATTERS = List.of(
@@ -545,13 +546,13 @@ public class ClientController {
                         }
                     }
                     if (aboChanged) {
-                        abonnementRepository.save(dernierAbo);
+                        abonnementRepository.saveAndFlush(dernierAbo);
                         changed = true;
                     }
                 }
 
                 if (changed) {
-                    clientRepository.save(matched);
+                    clientRepository.saveAndFlush(matched);
                     updatedCount++;
                 } else {
                     skippedCount++;
@@ -593,7 +594,7 @@ public class ClientController {
                 LocalDateTime parsedExpiration = parseExpirationFromComment(mtUser.comment());
                 LocalDateTime expirationDate = parsedExpiration != null
                         ? parsedExpiration
-                        : activationDate.plusDays(30);
+                        : activationDate.plusDays(DUREE_ABONNEMENT_JOURS);
                 String profilNormalise = truncate(normalizeProfilOffre(mtUser.profile()), 60);
 
                 AbonnementEntity abonnement = new AbonnementEntity();
@@ -609,12 +610,12 @@ public class ClientController {
                 nouveauClient.addAbonnement(abonnement);
 
                 try {
-                    ClientEntity saved = clientRepository.save(nouveauClient);
+                    ClientEntity saved = clientRepository.saveAndFlush(nouveauClient);
                     existingClients.add(saved);
                     createdCount++;
                 } catch (DataIntegrityViolationException ex) {
                     nouveauClient.setEmail(null);
-                    ClientEntity savedFallback = clientRepository.save(nouveauClient);
+                    ClientEntity savedFallback = clientRepository.saveAndFlush(nouveauClient);
                     existingClients.add(savedFallback);
                     createdCount++;
                 }
@@ -762,7 +763,7 @@ public class ClientController {
         LocalDateTime activationDate = clientRequest.getActivation() != null ? clientRequest.getActivation() : now;
         LocalDateTime expirationDate = clientRequest.getExpiration() != null
                 ? clientRequest.getExpiration()
-                : activationDate.plusDays(30);
+                : activationDate.plusDays(DUREE_ABONNEMENT_JOURS);
 
         String profilNormalise = truncate(normalizeProfilOffre(clientRequest.getProfilOffre()), 60);
         String clientName = buildClientCommentName(nouveauClient);
@@ -806,7 +807,7 @@ public class ClientController {
         }
 
         try {
-            ClientEntity savedClient = clientRepository.save(nouveauClient);
+            ClientEntity savedClient = clientRepository.saveAndFlush(nouveauClient);
             savedClient.getAbonnements().size();
 
             AbonnementEntity savedAbo = findDernierAbonnement(savedClient);
@@ -866,7 +867,7 @@ public class ClientController {
                     updated = true;
                 }
                 if (updated) {
-                    clientRepository.save(existing);
+                    clientRepository.saveAndFlush(existing);
                 }
                 return ResponseEntity.ok(Map.of(
                         "status", "ALREADY_EXISTS",
@@ -899,7 +900,7 @@ public class ClientController {
         LocalDateTime parsedExpiration = parseExpirationFromComment(req.getCommentaire());
         LocalDateTime expirationDate = parsedExpiration != null
                 ? parsedExpiration
-                : activationDate.plusDays(30);
+                : activationDate.plusDays(DUREE_ABONNEMENT_JOURS);
         String profilNormalise = truncate(normalizeProfilOffre(req.getProfilOffre()), 60);
 
         AbonnementEntity abonnement = new AbonnementEntity();
@@ -915,12 +916,12 @@ public class ClientController {
         nouveauClient.addAbonnement(abonnement);
 
         try {
-            ClientEntity saved = clientRepository.save(nouveauClient);
+            ClientEntity saved = clientRepository.saveAndFlush(nouveauClient);
             saved.getAbonnements().size();
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
         } catch (DataIntegrityViolationException ex) {
             nouveauClient.setEmail(null);
-            ClientEntity savedFallback = clientRepository.save(nouveauClient);
+            ClientEntity savedFallback = clientRepository.saveAndFlush(nouveauClient);
             savedFallback.getAbonnements().size();
             return ResponseEntity.status(HttpStatus.CREATED).body(savedFallback);
         }
@@ -996,7 +997,7 @@ public class ClientController {
 
                     if (clientRequest.getPuissanceSignal() != null && dernierAbo != null) {
                         dernierAbo.setPuissanceSignal(clientRequest.getPuissanceSignal());
-                        abonnementRepository.save(dernierAbo);
+                        abonnementRepository.saveAndFlush(dernierAbo);
                     }
 
                     if (prestataireAssigneOuModifie
@@ -1017,7 +1018,7 @@ public class ClientController {
                     }
 
                     try {
-                        ClientEntity updatedClient = clientRepository.save(existingClient);
+                        ClientEntity updatedClient = clientRepository.saveAndFlush(existingClient);
                         updatedClient.getAbonnements().size();
                         return ResponseEntity.ok(updatedClient);
                     } catch (DataIntegrityViolationException ex) {
@@ -1089,7 +1090,7 @@ public class ClientController {
             invokeBigDecimalSetterIfPresent(dernierAbo, "setPartPrestataire", partPrestataireInc);
             invokeBigDecimalSetterIfPresent(dernierAbo, "setPourcentagePromoteur", pourcentagePromoteur);
             invokeBigDecimalSetterIfPresent(dernierAbo, "setDetteMaterielle", detteMaterielleAjout);
-            abonnementRepository.save(dernierAbo);
+            abonnementRepository.saveAndFlush(dernierAbo);
         }
 
         StringBuilder nomPrHolder = new StringBuilder("Prestataire #" + prestataireId);
@@ -1105,7 +1106,7 @@ public class ClientController {
             invokeBigDecimalSetterIfPresent(prestataire, "setDetteMaterielleFcfa", nouvelleDette);
             invokeBigDecimalSetterIfPresent(prestataire, "setDette", nouvelleDette);
             invokeBigDecimalSetterIfPresent(prestataire, "setSoldeDette", nouvelleDette);
-            prestataireRepository.save(prestataire);
+            prestataireRepository.saveAndFlush(prestataire);
         });
 
         FinanceMaterielController.enregistrerMaterielsClient(
@@ -1150,7 +1151,7 @@ public class ClientController {
             invokeBigDecimalSetterIfPresent(prestataire, "setDetteMaterielleFcfa", detteApres);
             invokeBigDecimalSetterIfPresent(prestataire, "setDette", detteApres);
             invokeBigDecimalSetterIfPresent(prestataire, "setSoldeDette", detteApres);
-            prestataireRepository.save(prestataire);
+            prestataireRepository.saveAndFlush(prestataire);
 
             summary.put("detteAvant", detteAvant);
             summary.put("montantVerse", versement);
@@ -1400,7 +1401,7 @@ public class ClientController {
                     }
 
                     client.setDisabled(true);
-                    clientRepository.save(client);
+                    clientRepository.saveAndFlush(client);
 
                     return ResponseEntity.ok(Map.of(
                             "status", "SUSPENDED",
@@ -1440,7 +1441,7 @@ public class ClientController {
                     }
 
                     client.setDisabled(false);
-                    clientRepository.save(client);
+                    clientRepository.saveAndFlush(client);
 
                     return ResponseEntity.ok(Map.of(
                             "status", "ACTIVE",

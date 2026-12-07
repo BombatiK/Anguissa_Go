@@ -35,6 +35,7 @@ import com.anguissago.staffapi.service.WahaNotificationService;
 @CrossOrigin(origins = "*", maxAge = 3600)
 public class AbonnementController {
 
+    private static final int DUREE_RENOUVELLEMENT_JOURS = 30;
     private static final DateTimeFormatter COMMENT_DATE_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -158,7 +159,7 @@ public class AbonnementController {
                     AbonnementEntity abo = new AbonnementEntity();
                     abo.setClient(client);
                     appliquerChampsAbonnement(abo, request);
-                    AbonnementEntity saved = abonnementRepository.save(abo);
+                    AbonnementEntity saved = abonnementRepository.saveAndFlush(abo);
                     return ResponseEntity.status(HttpStatus.CREATED).body(saved);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
@@ -174,7 +175,7 @@ public class AbonnementController {
         return abonnementRepository.findById(abonnementId)
                 .map(abo -> {
                     appliquerChampsAbonnement(abo, request);
-                    AbonnementEntity saved = abonnementRepository.save(abo);
+                    AbonnementEntity saved = abonnementRepository.saveAndFlush(abo);
                     return ResponseEntity.ok(saved);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
@@ -214,9 +215,7 @@ public class AbonnementController {
                                 .body(Map.of("message", "Client introuvable pour cet abonnement."));
                     }
 
-                    int joursAjoutes = (request != null && request.getJours() != null && request.getJours() > 0)
-                            ? request.getJours()
-                            : 30;
+                    int joursAjoutes = DUREE_RENOUVELLEMENT_JOURS;
 
                     if (request != null && request.getProfilOffre() != null && !request.getProfilOffre().isBlank()) {
                         abonnement.setProfilOffre(normalizeProfilOffre(request.getProfilOffre()));
@@ -229,7 +228,11 @@ public class AbonnementController {
                     }
 
                     LocalDateTime maintenant = LocalDateTime.now();
-                    LocalDateTime dateBase = (abonnement.getExpiration() != null && abonnement.getExpiration().isAfter(maintenant))
+                    boolean clientEncoreActif = !Boolean.TRUE.equals(client.getDisabled());
+                    boolean expirationDansLeFutur = abonnement.getExpiration() != null
+                            && abonnement.getExpiration().isAfter(maintenant);
+
+                    LocalDateTime dateBase = (clientEncoreActif && expirationDansLeFutur)
                             ? abonnement.getExpiration()
                             : maintenant;
                     LocalDateTime nouvelleExpiration = dateBase.plusDays(joursAjoutes);
@@ -263,28 +266,30 @@ public class AbonnementController {
                         }
                     }
 
-                    abonnement.setActivation(maintenant);
+                    if (!(clientEncoreActif && expirationDansLeFutur) || abonnement.getActivation() == null) {
+                        abonnement.setActivation(maintenant);
+                    }
                     abonnement.setExpiration(nouvelleExpiration);
                     abonnement.setCommentaire(nouveauCommentaire);
-                    AbonnementEntity savedAbonnement = abonnementRepository.save(abonnement);
+                    AbonnementEntity savedAbonnement = abonnementRepository.saveAndFlush(abonnement);
 
                     if (Boolean.TRUE.equals(client.getDisabled())) {
                         client.setDisabled(false);
                     }
-                    clientRepository.save(client);
+                    ClientEntity savedClient = clientRepository.saveAndFlush(client);
 
                     MouvementFinanceMensuelEntity mouvementFinance =
-                            financeComptabiliteService.enregistrerRenouvellement(client, savedAbonnement);
+                            financeComptabiliteService.enregistrerRenouvellement(savedClient, savedAbonnement);
 
                     boolean wahaSent = false;
                     try {
-                        String nomComplet = ((client.getPrenom() != null ? client.getPrenom().trim() : "")
-                                + " " + (client.getNom() != null ? client.getNom().trim() : "")).trim();
+                        String nomComplet = ((savedClient.getPrenom() != null ? savedClient.getPrenom().trim() : "")
+                                + " " + (savedClient.getNom() != null ? savedClient.getNom().trim() : "")).trim();
                         if (nomComplet.isBlank()) {
                             nomComplet = clientLabel;
                         }
                         wahaSent = wahaNotificationService.sendRenewalConfirmation(
-                                client.getTelephone(),
+                                savedClient.getTelephone(),
                                 nomComplet,
                                 savedAbonnement.getProfilOffre(),
                                 savedAbonnement.getExpiration()
@@ -296,6 +301,9 @@ public class AbonnementController {
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("status", "RENEWED");
                     response.put("joursAjoutes", joursAjoutes);
+                    response.put("baseRenouvellement", (clientEncoreActif && expirationDansLeFutur)
+                            ? "EXPIRATION"
+                            : "RENOUVELLEMENT");
                     response.put("abonnement", savedAbonnement);
                     response.put("mouvementFinance", mouvementFinance);
                     response.put("wahaNotificationSent", wahaSent);
