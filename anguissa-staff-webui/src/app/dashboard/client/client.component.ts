@@ -182,12 +182,12 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     puissanceSignal: number | null;
     commentaire: string;
   } = {
-    profilOffre: '',
-    activation: '',
-    expiration: '',
-    puissanceSignal: null,
-    commentaire: '',
-  };
+      profilOffre: '',
+      activation: '',
+      expiration: '',
+      puissanceSignal: null,
+      commentaire: '',
+    };
 
   showMapPicker = false;
   mapPickerTarget: 'new' | 'update' = 'update';
@@ -644,7 +644,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const nomComplet = `${client.nom ?? ''} ${client.prenom ?? ''}`.trim() || 'ce client';
     const confirmation = confirm(
       `Voulez-vous vraiment supprimer définitivement "${nomComplet}" ?\n` +
-        `Il sera supprimé de la base de données ET du MikroTik.`
+      `Il sera supprimé de la base de données ET du MikroTik.`
     );
     if (!confirmation) {
       return;
@@ -739,7 +739,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     if (!suspenduActuellement) {
       const confirmation = confirm(
         `Voulez-vous vraiment désactiver "${nomComplet}" ?\n` +
-          `Le client sera désactivé dans MikroTik et grisé dans la liste.`
+        `Le client sera désactivé dans MikroTik et grisé dans la liste.`
       );
       if (!confirmation) {
         return;
@@ -759,14 +759,14 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.clients = this.clients.map((c) =>
           c.id === client.id
             ? ({
-                ...c,
-                actif: nouvelEtatActif,
-                active: nouvelEtatActif,
-                enabled: nouvelEtatActif,
-                disabled: !nouvelEtatActif,
-                desactive: !nouvelEtatActif,
-                statut: nouvelEtatActif ? 'ACTIF' : 'SUSPENDU',
-              } as Client)
+              ...c,
+              actif: nouvelEtatActif,
+              active: nouvelEtatActif,
+              enabled: nouvelEtatActif,
+              disabled: !nouvelEtatActif,
+              desactive: !nouvelEtatActif,
+              statut: nouvelEtatActif ? 'ACTIF' : 'SUSPENDU',
+            } as Client)
             : c
         );
         this.appliquerFiltres();
@@ -1178,12 +1178,12 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const estPrestataire = this.aUnPrestataireRenseigne(client);
     const taux = estPrestataire
       ? Math.min(
-          100,
-          Math.max(
-            0,
-            Number(this.trouverTauxPrestataireClient(client) || this.renewalModal.tauxCommission || 0)
-          )
+        100,
+        Math.max(
+          0,
+          Number(this.trouverTauxPrestataireClient(client) || this.renewalModal.tauxCommission || 0)
         )
+      )
       : 0;
 
     let partPromoteur = montant;
@@ -1337,15 +1337,15 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
           this.clients = this.clients.map((c) =>
             c.id === client.id
               ? ({
-                  ...c,
-                  disabled: false,
-                  actif: true,
-                  active: true,
-                  enabled: true,
-                  desactive: false,
-                  statut: 'ACTIF',
-                  abonnements: [...abosTemporaires],
-                } as Client)
+                ...c,
+                disabled: false,
+                actif: true,
+                active: true,
+                enabled: true,
+                desactive: false,
+                statut: 'ACTIF',
+                abonnements: [...abosTemporaires],
+              } as Client)
               : c
           );
           this.appliquerFiltres();
@@ -1359,15 +1359,15 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
                 this.clients = this.clients.map((c) =>
                   c.id === client.id
                     ? ({
-                        ...c,
-                        disabled: false,
-                        actif: true,
-                        active: true,
-                        enabled: true,
-                        desactive: false,
-                        statut: 'ACTIF',
-                        abonnements: propresAbos,
-                      } as Client)
+                      ...c,
+                      disabled: false,
+                      actif: true,
+                      active: true,
+                      enabled: true,
+                      desactive: false,
+                      statut: 'ACTIF',
+                      abonnements: propresAbos,
+                    } as Client)
                     : c
                 );
                 this.appliquerFiltres();
@@ -1511,12 +1511,12 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     const materielsPayload: MaterielClientPayload[] = aDuMateriel
       ? [
-          {
-            designation: designationMateriel,
-            quantite: 1,
-            prixUnitaire: Math.abs(montantMateriel),
-          },
-        ]
+        {
+          designation: designationMateriel,
+          quantite: 1,
+          prixUnitaire: Math.abs(montantMateriel),
+        },
+      ]
       : [];
 
     const payload: CreateClientAvecMaterielPayload = {
@@ -1890,7 +1890,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
               err?.status === 404
                 ? `Endpoint abonnement introuvable (${err?.url ?? 'PUT /api/abonnements/...'}).`
                 : err?.error?.message ||
-                  "Client mis à jour, mais erreur lors de l'enregistrement de l'abonnement.";
+                "Client mis à jour, mais erreur lors de l'enregistrement de l'abonnement.";
             this.afficherToast(detail, 'error');
             this.chargerClients(true);
             this.notifierFinanceRefresh();
@@ -1990,7 +1990,13 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const offsetMs = date.getTimezoneOffset() * 60000;
     return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
   }
+  trackByClientId(_index: number, client: any): number | string {
+    return client?.id ?? _index;
+  }
 
+  trackByAbonnementId(_index: number, abo: any): number | string {
+    return abo?.id ?? _index;
+  }
   private fromDateTimeLocalValue(localStr: string): string | null {
     if (!localStr || !localStr.trim()) {
       return null;

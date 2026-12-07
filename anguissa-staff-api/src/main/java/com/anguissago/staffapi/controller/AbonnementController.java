@@ -227,14 +227,14 @@ public class AbonnementController {
                         abonnement.setPuissanceSignal(request.getPuissanceSignal());
                     }
 
-                    LocalDateTime maintenant = LocalDateTime.now();
+                    LocalDateTime dateRenouvellement = LocalDateTime.now();
                     boolean clientEncoreActif = !Boolean.TRUE.equals(client.getDisabled());
                     boolean expirationDansLeFutur = abonnement.getExpiration() != null
-                            && abonnement.getExpiration().isAfter(maintenant);
+                            && abonnement.getExpiration().isAfter(dateRenouvellement);
 
                     LocalDateTime dateBase = (clientEncoreActif && expirationDansLeFutur)
                             ? abonnement.getExpiration()
-                            : maintenant;
+                            : dateRenouvellement;
                     LocalDateTime nouvelleExpiration = dateBase.plusDays(joursAjoutes);
 
                     String cleanPhone = wahaNotificationService.normalizePhoneDigits(client.getTelephone());
@@ -266,9 +266,7 @@ public class AbonnementController {
                         }
                     }
 
-                    if (!(clientEncoreActif && expirationDansLeFutur) || abonnement.getActivation() == null) {
-                        abonnement.setActivation(maintenant);
-                    }
+                    abonnement.setActivation(dateRenouvellement);
                     abonnement.setExpiration(nouvelleExpiration);
                     abonnement.setCommentaire(nouveauCommentaire);
                     AbonnementEntity savedAbonnement = abonnementRepository.saveAndFlush(abonnement);

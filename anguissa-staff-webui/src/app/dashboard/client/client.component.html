@@ -94,7 +94,7 @@
         </tr>
       </thead>
       <tbody>
-        <ng-container *ngFor="let client of filteredClients; let i = index">
+        <ng-container *ngFor="let client of filteredClients; let i = index; trackBy: trackByClientId">
           <ng-container *ngIf="getStatutAbonnement(client) as statut">
             <tr
               [ngClass]="getRowClass(client)"
@@ -184,18 +184,18 @@
                     <button
                       type="button"
                       class="btn btn-sm btn-secondary"
-                      (click)="ouvrirPopupUpdate(client, getDernierAbonnement(client))"
+                      (click)="ouvrirPopupUpdate(client, statut.dernierAbonnement)"
                     >
                       Update
                     </button>
 
-                    <button 
+                    <button
                       type="button"
                       class="btn btn-sm btn-renew"
-                      [disabled]="!getDernierAbonnement(client)?.id || renewingAboId === getDernierAbonnement(client)?.id"
-                      (click)="ouvrirPopupRenouvellement(client, getDernierAbonnement(client))"
+                      [disabled]="!statut.dernierAbonnement?.id || renewingAboId === statut.dernierAbonnement?.id"
+                      (click)="ouvrirPopupRenouvellement(client, statut.dernierAbonnement)"
                     >
-                      {{ renewingAboId === getDernierAbonnement(client)?.id ? '...' : 'Renew' }}
+                      {{ renewingAboId === statut.dernierAbonnement?.id ? '...' : 'Renew' }}
                     </button>
                   </div>
 
@@ -276,7 +276,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr *ngFor="let abo of getAbonnementsTries(client); let j = index">
+                    <tr *ngFor="let abo of getAbonnementsTries(client); let j = index; trackBy: trackByAbonnementId">
                       <td>{{ j + 1 }}</td>
                       <td><strong>{{ abo.profilOffre || 'Aucune offre' }}</strong></td>
                       <td>{{ abo.dateCreation ? (abo.dateCreation | date:'dd/MM/yyyy HH:mm') : 'Non définie' }}</td>
