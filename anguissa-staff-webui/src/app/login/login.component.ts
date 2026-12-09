@@ -1,8 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
-import { AuthService } from '../services/auth.service';
+import { ActivatedRoute, Router } from '@angular/router';
+import { AuthService, SessionAlert } from '../services/auth.service';
+import { Observable } from 'rxjs';
 
 @Component({
   selector: 'app-login',
@@ -11,10 +12,13 @@ import { AuthService } from '../services/auth.service';
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.scss']
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   private fb = inject(FormBuilder);
   private authService = inject(AuthService);
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
+
+  sessionAlert$: Observable<SessionAlert | null> = this.authService.sessionAlert$;
 
   loginForm: FormGroup = this.fb.group({
     username: ['', [Validators.required]],
@@ -25,6 +29,19 @@ export class LoginComponent {
   errorMessage: string | null = null;
   currentYear = new Date().getFullYear();
 
+  ngOnInit(): void {
+    const reason = this.route.snapshot.queryParamMap.get('reason');
+    if (reason === 'jwt-expired' && !this.authService) {
+      this.errorMessage = 'Votre session a expiré (JWT expiré). Veuillez vous reconnecter.';
+    } else if (reason === 'backend-down' && !this.authService) {
+      this.errorMessage = 'Connexion au serveur backend interrompue. Vous avez été déconnecté.';
+    }
+  }
+
+  dismissSessionAlert(): void {
+    this.authService.clearSessionAlert();
+  }
+
   onSubmit(): void {
     if (this.loginForm.invalid) {
       this.loginForm.markAllAsTouched();
@@ -33,6 +50,7 @@ export class LoginComponent {
 
     this.isLoading = true;
     this.errorMessage = null;
+    this.authService.clearSessionAlert();
 
     const { username, password } = this.loginForm.value;
 
@@ -59,7 +77,11 @@ export class LoginComponent {
       },
       error: (err) => {
         this.isLoading = false;
-        this.errorMessage = err?.error?.message || 'Identifiants incorrects ou serveur indisponible.';
+        if (err?.status === 0 || err?.status === 502 || err?.status === 503 || err?.status === 504 || err?.name === 'TimeoutError') {
+          this.errorMessage = 'Connexion au serveur backend impossible ou interrompue.';
+        } else {
+          this.errorMessage = err?.error?.message || 'Identifiants incorrects ou serveur indisponible.';
+        }
       }
     });
   }

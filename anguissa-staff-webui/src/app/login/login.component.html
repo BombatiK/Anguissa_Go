@@ -8,6 +8,24 @@
       <p class="app-subtitle">Portail d'Administration & Gestion</p>
     </div>
 
+    <!-- Notification de session expirée (JWT) ou coupure backend -->
+    <div
+      *ngIf="sessionAlert$ | async as sessionAlert"
+      class="alert-error"
+      style="display: flex; justify-content: space-between; align-items: center; gap: 10px;"
+      role="alert"
+    >
+      <span>{{ sessionAlert.message }}</span>
+      <button
+        type="button"
+        (click)="dismissSessionAlert()"
+        aria-label="Fermer la notification"
+        style="background: transparent; border: none; color: inherit; font-size: 1.1rem; cursor: pointer; line-height: 1;"
+      >
+        ×
+      </button>
+    </div>
+
     <!-- Message d'erreur -->
     <div *ngIf="errorMessage" class="alert-error">
       <span>{{ errorMessage }}</span>

@@ -202,12 +202,12 @@
           <tbody>
             <tr *ngFor="let h of getHistoriqueFiltre(); trackBy: trackByTransitId">
               <td class="col-left">{{ h.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
-              <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
+              <td class="col-left"><strong>{{ h.beneficiaireNom || h.prestataireNom }}</strong></td>
               <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
               <td class="col-right">
                 <strong
                   [class.solde-negatif]="h.typeMouvement === 'AVANCE'"
-                  [class.solde-positif]="h.typeMouvement === 'VERSEMENT'"
+                  [class.solde-positif]="h.typeMouvement === 'VERSEMENT' || h.typeMouvement === 'REMBOURSEMENT_MATERIEL'"
                 >
                   {{ fmt(h.montant) }}
                 </strong>
@@ -302,7 +302,7 @@
       <div class="kpi-card promoteur">
         <span class="kpi-label">Part mensuelle Promoteur</span>
         <strong class="kpi-value">{{ fmt(partPromoteurAfficheFcfa) }} FCFA</strong>
-        <small>100% clients promoteur + prorata + versements</small>
+        <small>100% clients promoteur + prorata + versements / remboursements</small>
       </div>
       <div class="kpi-card prestataire">
         <span class="kpi-label">Commissions Prestataires</span>
@@ -455,12 +455,12 @@
           <tbody>
             <tr *ngFor="let h of getHistoriqueFiltre(); trackBy: trackByTransitId">
               <td class="col-left">{{ h.dateOperation | date : 'dd/MM/yyyy HH:mm' }}</td>
-              <td class="col-left"><strong>{{ h.prestataireNom }}</strong></td>
+              <td class="col-left"><strong>{{ h.beneficiaireNom || h.prestataireNom }}</strong></td>
               <td class="col-left">{{ getLibelleTypeTransit(h.typeMouvement) }}</td>
               <td class="col-right">
                 <strong
                   [class.solde-negatif]="h.typeMouvement === 'AVANCE'"
-                  [class.solde-positif]="h.typeMouvement === 'VERSEMENT'"
+                  [class.solde-positif]="h.typeMouvement === 'VERSEMENT' || h.typeMouvement === 'REMBOURSEMENT_MATERIEL'"
                 >
                   {{ fmt(h.montant) }}
                 </strong>
@@ -483,7 +483,7 @@
     </section>
 
     <section class="config-grid">
-      <div *ngIf="isSuperAdmin"class="card-block config-card">
+      <div *ngIf="isSuperAdmin" class="card-block config-card">
         <div class="section-header-flex">
           <h3>Tarifs des packages</h3>
           <span class="sub-badge">{{ tarifs.length }} package(s)</span>
@@ -601,14 +601,23 @@
                 </td>
                 <td class="col-center">
                   <span *ngIf="item.rembourse" class="sub-badge">Remboursé</span>
-                  <button
-                    *ngIf="!item.rembourse"
-                    type="button"
-                    class="btn-secondary"
-                    (click)="supprimerLigneMateriel(item)"
-                  >
-                    Retirer
-                  </button>
+                  <ng-container *ngIf="!item.rembourse">
+                    <button
+                      type="button"
+                      class="btn-save"
+                      [disabled]="savingRemboursementMateriel"
+                      (click)="rembourserLigneMateriel(item)"
+                    >
+                      Rembourser
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-secondary"
+                      (click)="supprimerLigneMateriel(item)"
+                    >
+                      Retirer
+                    </button>
+                  </ng-container>
                 </td>
               </tr>
               <tr *ngIf="getLignesMaterielAffichees().length === 0">

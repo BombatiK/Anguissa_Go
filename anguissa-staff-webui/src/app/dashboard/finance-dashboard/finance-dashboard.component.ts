@@ -3,7 +3,7 @@ import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Subject, Subscription, catchError, concatMap, finalize, forkJoin, of, tap, timeout } from 'rxjs';
+import { Subject, Subscription, catchError, finalize, forkJoin, of, tap, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ClientAbonnementService } from '../../services/client-abonnement.service';
 import { FinanceEventService } from '../../services/finance-event.service';
@@ -32,6 +32,7 @@ export interface MaterielPrisLigne {
   clientId?: number | null;
   prestataireId: number | null;
   prestataireNom?: string;
+  beneficiaireNom?: string;
   moisComptable?: string;
   designation: string;
   quantite: number;
@@ -72,14 +73,26 @@ export interface MouvementFinanceMensuel {
   dateOperation: string;
 }
 
-export type TypeTransitPartenaire = 'VERSEMENT' | 'AVANCE';
+export type TypeTransitPartenaire =
+  | 'VERSEMENT'
+  | 'AVANCE'
+  | 'DETTE_PART_PROMOTEUR'
+  | 'DETTE_MATERIEL'
+  | 'REMBOURSEMENT_MATERIEL';
 
 export interface TransitPartenaireHistorique {
   id?: number;
   moisComptable: string;
   prestataireId: number;
   prestataireNom: string;
-  typeMouvement: TypeTransitPartenaire;
+  beneficiaireNom?: string;
+  clientNom?: string;
+  profilOffre?: string;
+  origineLibelle?: string;
+  montantBrutFcfa?: number;
+  partPrestataireFcfa?: number;
+  partPromoteurFcfa?: number;
+  typeMouvement: TypeTransitPartenaire | string;
   montant: number;
   montantAvant?: number | null;
   montantApres?: number | null;
@@ -89,7 +102,7 @@ export interface TransitPartenaireHistorique {
 }
 
 export interface AjustementDraft {
-  typeMouvement: TypeTransitPartenaire;
+  typeMouvement: 'VERSEMENT' | 'AVANCE';
   montant: number | string | null;
   motif: string;
 }
@@ -336,37 +349,62 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
 
     const totalFcfa = quantite * prixUnitaire;
+    const nomPrestataire = this.getNomPrestataire(prId);
+    const nowIso = new Date().toISOString();
+
     const ligneTemp: MaterielPrisLigne = {
       prestataireId: prId,
-      prestataireNom: this.getNomPrestataire(prId),
+      prestataireNom: nomPrestataire,
+      beneficiaireNom: 'Promoteur',
       moisComptable: this.moisSelectionne,
       designation,
       quantite,
       prixUnitaireFcfa: prixUnitaire,
       totalFcfa,
       rembourse: false,
-      datePrise: new Date().toISOString(),
+      datePrise: nowIso,
     };
 
     this.lignesMaterielPrestataire = [ligneTemp, ...this.lignesMaterielPrestataire];
     this.ajusterDetteLocalePrestataire(prId, totalFcfa);
 
-    this.http
-      .post<MaterielPrisLigne>(`${this.baseUrl}/materiels`, ligneTemp)
-      .pipe(
-        timeout(6000),
-        catchError(() => of(null))
-      )
-      .subscribe((saved) => {
-        if (saved?.id != null) {
-          this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.map((item) =>
-            item === ligneTemp ? { ...item, id: saved.id } : item
-          );
-        }
-      });
+    const transitDette: TransitPartenaireHistorique = {
+      moisComptable: this.moisSelectionne,
+      prestataireId: prId,
+      prestataireNom: nomPrestataire,
+      beneficiaireNom: 'Promoteur',
+      clientNom: `Matériel (${designation}) — ${nomPrestataire}`,
+      profilOffre: `${designation} x${quantite}`,
+      origineLibelle: 'Matériel pris chez le promoteur',
+      typeMouvement: 'DETTE_MATERIEL',
+      montant: totalFcfa,
+      montantBrutFcfa: totalFcfa,
+      partPromoteurFcfa: totalFcfa,
+      partPrestataireFcfa: -totalFcfa,
+      motif: `Matériel pris chez le promoteur : ${designation} x${quantite}`,
+      auteur: 'Staff / Admin',
+      dateOperation: nowIso,
+    };
+    this.historiqueTransits = [transitDette, ...this.historiqueTransits];
+    this.reconstruireVueMensuelle();
+
+    forkJoin({
+      mat: this.http
+        .post<MaterielPrisLigne>(`${this.baseUrl}/materiels`, ligneTemp)
+        .pipe(timeout(6000), catchError(() => of(null))),
+      transit: this.http
+        .post<TransitPartenaireHistorique>(`${this.baseUrl}/transits`, transitDette)
+        .pipe(timeout(6000), catchError(() => of(null))),
+    }).subscribe(({ mat }) => {
+      if (mat?.id != null) {
+        this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.map((item) =>
+          item === ligneTemp ? { ...item, id: mat.id } : item
+        );
+      }
+    });
 
     this.notifier(
-      `${designation} (${this.fmt(totalFcfa)} FCFA) ajouté en dette matérielle pour ${this.getNomPrestataire(prId)}.`,
+      `${designation} (${this.fmt(totalFcfa)} FCFA) ajouté en dette matérielle pour ${nomPrestataire}.`,
       false
     );
   }
@@ -399,6 +437,69 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  rembourserLigneMateriel(ligne: MaterielPrisLigne): void {
+    if (ligne.rembourse) {
+      return;
+    }
+    const prId = Number(ligne.prestataireId ?? this.prestataireSelectionneMaterielId ?? 0);
+    if (!prId) {
+      this.notifier('Prestataire introuvable pour ce matériel.', true);
+      return;
+    }
+    const montantRembourse = Number(ligne.totalFcfa ?? 0);
+    if (montantRembourse <= 0) {
+      return;
+    }
+
+    this.savingRemboursementMateriel = true;
+    const nomPrestataire = ligne.prestataireNom || this.getNomPrestataire(prId);
+    const nowIso = new Date().toISOString();
+
+    this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.map((l) =>
+      l === ligne ? { ...l, rembourse: true } : l
+    );
+
+    this.appliquerRemboursementDansEtatMensuelEtJournal(
+      prId,
+      nomPrestataire,
+      montantRembourse,
+      ligne.designation,
+      nowIso
+    );
+
+    const requetes = [];
+    if (ligne.id != null) {
+      requetes.push(
+        this.http
+          .put(`${this.baseUrl}/materiels/${ligne.id}`, { ...ligne, rembourse: true })
+          .pipe(timeout(6000), catchError(() => of(null)))
+      );
+    }
+    requetes.push(
+      this.http
+        .post(`${this.baseUrl}/prestataires/${prId}/rembourser-dette`, {
+          montantVerse: montantRembourse,
+          moisComptable: this.moisSelectionne,
+          beneficiaireNom: 'Promoteur',
+        })
+        .pipe(timeout(6000), catchError(() => of(null)))
+    );
+
+    forkJoin(requetes)
+      .pipe(
+        finalize(() => {
+          this.savingRemboursementMateriel = false;
+        })
+      )
+      .subscribe(() => {
+        this.notifier(
+          `Matériel "${ligne.designation}" (${this.fmt(montantRembourse)} FCFA) remboursé au Promoteur.`,
+          false
+        );
+        this.chargerTout();
+      });
+  }
+
   rembourserDetteMaterielle(): void {
     const prId =
       this.prestataireSelectionneMaterielId ??
@@ -409,9 +510,13 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const montantRembourse = this.lignesMaterielPrestataire
-      .filter((l) => !l.rembourse && Number(l.prestataireId) === Number(prId))
-      .reduce((sum, l) => sum + Number(l.totalFcfa ?? 0), 0);
+    const lignesARembourser = this.lignesMaterielPrestataire.filter(
+      (l) => !l.rembourse && Number(l.prestataireId) === Number(prId)
+    );
+    const montantRembourse = lignesARembourser.reduce(
+      (sum, l) => sum + Number(l.totalFcfa ?? 0),
+      0
+    );
 
     if (montantRembourse <= 0) {
       this.notifier('Aucune dette matérielle à rembourser pour ce prestataire.', true);
@@ -419,15 +524,27 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
     }
 
     this.savingRemboursementMateriel = true;
+    const nomPrestataire = this.getNomPrestataire(prId);
+    const nowIso = new Date().toISOString();
+    const libelleMateriels = lignesARembourser.map((l) => l.designation).join(', ') || 'Matériel';
+
     this.lignesMaterielPrestataire = this.lignesMaterielPrestataire.map((l) =>
       !l.rembourse && Number(l.prestataireId) === Number(prId) ? { ...l, rembourse: true } : l
     );
-    this.ajusterDetteLocalePrestataire(prId, -montantRembourse);
+
+    this.appliquerRemboursementDansEtatMensuelEtJournal(
+      prId,
+      nomPrestataire,
+      montantRembourse,
+      libelleMateriels,
+      nowIso
+    );
 
     this.http
       .post(`${this.baseUrl}/prestataires/${prId}/rembourser-dette`, {
         montantVerse: montantRembourse,
         moisComptable: this.moisSelectionne,
+        beneficiaireNom: 'Promoteur',
       })
       .pipe(
         timeout(6000),
@@ -438,11 +555,65 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       )
       .subscribe(() => {
         this.notifier(
-          `Dette matérielle de ${this.fmt(montantRembourse)} FCFA remboursée par ${this.getNomPrestataire(prId)}.`,
+          `Dette matérielle de ${this.fmt(montantRembourse)} FCFA remboursée par ${nomPrestataire} au profit du Promoteur.`,
           false
         );
         this.chargerTout();
       });
+  }
+
+  private appliquerRemboursementDansEtatMensuelEtJournal(
+    prId: number,
+    nomPrestataire: string,
+    montantRembourse: number,
+    libelleMateriel: string,
+    dateIso: string
+  ): void {
+    this.apercuPartenaires = this.apercuPartenaires.map((p) => {
+      if (Number(p.prestataireId) !== Number(prId)) {
+        return p;
+      }
+      const nextDette = Math.max(0, Number(p.detteMaterielleFcfa ?? 0) - montantRembourse);
+      const nextPartDue = Math.max(0, Number(p.partPrestataireFcfa ?? 0) - montantRembourse);
+      const nextVerse = Number(p.montantVerseFcfa ?? 0) + montantRembourse;
+      return {
+        ...p,
+        detteMaterielleFcfa: nextDette,
+        partPrestataireFcfa: nextPartDue,
+        montantVerseFcfa: nextVerse,
+        resteAPayerFcfa: nextPartDue,
+      };
+    });
+
+    if (this.resume?.parPrestataire) {
+      this.resume = {
+        ...this.resume,
+        partPromoteurTotalFcfa:
+          Number(this.resume.partPromoteurTotalFcfa ?? 0) + montantRembourse,
+        parPrestataire: this.apercuPartenaires.map((item) => ({ ...item })),
+      };
+    }
+
+    const transitRemboursement: TransitPartenaireHistorique = {
+      moisComptable: this.moisSelectionne,
+      prestataireId: prId,
+      prestataireNom: nomPrestataire,
+      beneficiaireNom: 'Promoteur',
+      clientNom: `Remboursement matériel — ${nomPrestataire}`,
+      profilOffre: libelleMateriel,
+      origineLibelle: 'Remboursement dette matérielle',
+      typeMouvement: 'REMBOURSEMENT_MATERIEL',
+      montant: montantRembourse,
+      montantBrutFcfa: montantRembourse,
+      partPromoteurFcfa: montantRembourse,
+      partPrestataireFcfa: -montantRembourse,
+      motif: `Remboursement matériel (${libelleMateriel}) par ${nomPrestataire}`,
+      auteur: 'Staff / Admin',
+      dateOperation: dateIso,
+    };
+
+    this.historiqueTransits = [transitRemboursement, ...this.historiqueTransits];
+    this.reconstruireVueMensuelle();
   }
 
   private ajusterDetteLocalePrestataire(prestataireId: number, delta: number): void {
@@ -456,6 +627,17 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   }
 
   private determinerBeneficiaire(m: MouvementFinanceMensuel): string {
+    if (
+      m.typeMouvement === 'DETTE_PART_PROMOTEUR' ||
+      m.typeMouvement === 'DETTE_MATERIEL' ||
+      m.typeMouvement === 'REMBOURSEMENT_MATERIEL' ||
+      m.typeMouvement === 'VERSEMENT'
+    ) {
+      return 'Promoteur';
+    }
+    if (m.beneficiaireNom && m.beneficiaireNom.trim()) {
+      return m.beneficiaireNom.trim();
+    }
     if (m.sourceType === 'TRANSIT') {
       return (m.prestataireNom ?? '').trim() || 'Promoteur';
     }
@@ -474,6 +656,15 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
   private determinerOrigineLibelle(m: MouvementFinanceMensuel): string {
     if (m.origineLibelle && m.origineLibelle.trim()) {
       return m.origineLibelle.trim();
+    }
+    if (m.typeMouvement === 'DETTE_PART_PROMOTEUR') {
+      return 'Part promoteur (Encaissement prestataire)';
+    }
+    if (m.typeMouvement === 'DETTE_MATERIEL') {
+      return 'Matériel pris chez le promoteur';
+    }
+    if (m.typeMouvement === 'REMBOURSEMENT_MATERIEL') {
+      return 'Remboursement dette matérielle';
     }
     if (m.typeMouvement && m.typeMouvement.trim()) {
       return m.typeMouvement.trim();
@@ -637,29 +828,50 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
 
     const lignesTransit: MouvementFinanceMensuel[] = transitsMois.map((tr, idx) => {
       const montantAbs = Math.abs(Number(tr.montant ?? 0));
-      const estVersement = tr.typeMouvement === 'VERSEMENT';
-      const detailAction = estVersement ? 'Versement' : 'Avance';
-      const origineDetail = tr.motif
-        ? `Transaction effectuée (${detailAction} — ${tr.motif})`
-        : `Transaction effectuée (${detailAction})`;
+      const estVersement =
+        tr.typeMouvement === 'VERSEMENT' || tr.typeMouvement === 'REMBOURSEMENT_MATERIEL';
+      const estDettePromoteur =
+        tr.typeMouvement === 'DETTE_PART_PROMOTEUR' || tr.typeMouvement === 'DETTE_MATERIEL';
+      const detailAction =
+        tr.profilOffre ||
+        (tr.typeMouvement === 'DETTE_MATERIEL'
+          ? 'Matériel dû'
+          : tr.typeMouvement === 'DETTE_PART_PROMOTEUR'
+            ? 'Part promoteur'
+            : tr.typeMouvement === 'REMBOURSEMENT_MATERIEL'
+              ? 'Remboursement matériel'
+              : estVersement
+                ? 'Versement'
+                : 'Avance');
+      const origineDetail =
+        tr.origineLibelle ||
+        (tr.motif
+          ? `Transaction effectuée (${detailAction} — ${tr.motif})`
+          : `Transaction effectuée (${detailAction})`);
 
       return this.enrichirMouvement({
         id: tr.id ? `transit-${tr.id}` : `transit-${tr.dateOperation}-${idx}`,
         moisComptable: tr.moisComptable || this.moisSelectionne,
-        clientNom: tr.motif
-          ? `${this.getLibelleTypeTransit(tr.typeMouvement)} : ${tr.motif}`
-          : this.getLibelleTypeTransit(tr.typeMouvement),
+        clientNom:
+          tr.clientNom ||
+          (tr.motif
+            ? `${this.getLibelleTypeTransit(tr.typeMouvement)} : ${tr.motif}`
+            : this.getLibelleTypeTransit(tr.typeMouvement)),
         profilOffre: detailAction,
         sourceType: 'TRANSIT',
         typeMouvement: tr.typeMouvement,
         origineLibelle: origineDetail,
-        beneficiaireNom: tr.prestataireNom || 'Promoteur',
+        beneficiaireNom:
+          tr.beneficiaireNom ||
+          (estDettePromoteur || estVersement ? 'Promoteur' : tr.prestataireNom || 'Promoteur'),
         prestataireId: tr.prestataireId,
         prestataireNom: tr.prestataireNom,
         tauxCommission: 0,
-        montantBrutFcfa: montantAbs,
-        partPrestataireFcfa: estVersement ? -montantAbs : montantAbs,
-        partPromoteurFcfa: estVersement ? montantAbs : -montantAbs,
+        montantBrutFcfa: Number(tr.montantBrutFcfa ?? montantAbs),
+        partPrestataireFcfa:
+          tr.partPrestataireFcfa ?? (estVersement || estDettePromoteur ? -montantAbs : montantAbs),
+        partPromoteurFcfa:
+          tr.partPromoteurFcfa ?? (estVersement || estDettePromoteur ? montantAbs : -montantAbs),
         dateOperation: tr.dateOperation,
       });
     });
@@ -761,6 +973,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
           if (Array.isArray(liste)) {
             this.lignesMaterielPrestataire = liste.map((item) => ({
               ...item,
+              beneficiaireNom: item.beneficiaireNom || 'Promoteur',
               quantite: Number(item.quantite ?? 1),
               prixUnitaireFcfa: Number(item.prixUnitaireFcfa ?? 0),
               totalFcfa: Number(
@@ -792,8 +1005,8 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
           const items = Array.isArray(res)
             ? res
             : Array.isArray(res?.content)
-            ? res.content
-            : [];
+              ? res.content
+              : [];
           if (items.length > 0) {
             const existants = new Map<string, MouvementFinanceMensuel>();
             for (const m of this.mouvementsBrutsMois) {
@@ -1206,6 +1419,7 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
       moisComptable: this.moisSelectionne,
       prestataireId: p.prestataireId,
       prestataireNom: p.prestataireNom,
+      beneficiaireNom: draft.typeMouvement === 'VERSEMENT' ? 'Promoteur' : p.prestataireNom,
       typeMouvement: draft.typeMouvement,
       montant: valeurSaisie,
       motif: motifClean,
@@ -1301,6 +1515,12 @@ export class FinanceDashboardComponent implements OnInit, OnDestroy {
         return 'Versement (Prestataire → Promoteur)';
       case 'AVANCE':
         return 'Avance (Promoteur → Prestataire)';
+      case 'DETTE_PART_PROMOTEUR':
+        return 'Dette part promoteur (Encaissement prestataire)';
+      case 'DETTE_MATERIEL':
+        return 'Dette matériel (Pris chez promoteur)';
+      case 'REMBOURSEMENT_MATERIEL':
+        return 'Remboursement matériel (Prestataire → Promoteur)';
       default:
         return type;
     }

@@ -1,8 +1,16 @@
+$primary-blue: #1b5299;
+$dark-blue: #0f2b48;
+$accent-orange: #e05a27;
+$border-color: #e2e8f0;
+$text-dark: #0f172a;
+$text-muted: #64748b;
+
 .dashboard-container {
   padding: 12px 14px;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
   max-width: 100%;
   box-sizing: border-box;
+  color: $text-dark;
 }
 
 .dashboard-header {
@@ -16,7 +24,7 @@
   h1 {
     margin: 0;
     font-size: 1.25rem;
-    color: #0f172a;
+    color: $text-dark;
   }
 
   .subtitle {
@@ -62,7 +70,7 @@
   padding: 8px 10px;
   font-size: 0.82rem;
   font-weight: 500;
-  color: #0f172a;
+  color: $text-dark;
   cursor: pointer;
 
   &:hover {
@@ -76,7 +84,7 @@
   gap: 10px;
   padding: 7px 12px;
   background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border: 1px solid $border-color;
   border-radius: 8px;
   margin-bottom: 10px;
   font-size: 0.78rem;
@@ -117,42 +125,88 @@
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   font-size: 0.84rem;
+  color: $text-dark;
+  background: #f8fafc;
+
+  &:focus {
+    outline: none;
+    background: #ffffff;
+    border-color: $primary-blue;
+    box-shadow: 0 0 0 3px rgba(27, 82, 153, 0.1);
+  }
 }
 
 .filter-buttons {
   display: flex;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 1px solid #cbd5e1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 
   button {
     padding: 7px 11px;
-    border: none;
-    border-right: 1px solid #cbd5e1;
-    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    color: $text-dark;
     cursor: pointer;
     font-size: 0.82rem;
     font-weight: 500;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 
-    &:last-child {
-      border-right: none;
+    &:hover:not(:disabled) {
+      background: #f1f5f9;
     }
 
     &.active {
       background: #1e293b;
-      color: #fff;
+      border-color: #1e293b;
+      color: #ffffff;
+    }
+
+    &:disabled {
+      cursor: not-allowed !important;
+      opacity: 0.55;
     }
   }
 }
 
+.btn-reset,
+.btn-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #e2e8f0;
+  color: $text-dark;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: #cbd5e1;
+    color: $text-dark;
+  }
+
+  &:disabled {
+    background: #f1f5f9;
+    color: $text-muted;
+    border-color: #e2e8f0;
+    opacity: 0.65;
+    cursor: not-allowed !important;
+  }
+}
+
 .sort-select {
-  padding: 7px 8px;
-  border: none;
-  background: #fff;
+  padding: 7px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
   font-size: 0.82rem;
   font-weight: 500;
-  color: #0f172a;
+  color: $text-dark;
   cursor: pointer;
 }
 
@@ -160,7 +214,7 @@
   width: 100%;
   overflow-x: auto;
   border-radius: 8px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid $border-color;
   background: #fff;
 }
 
@@ -173,7 +227,7 @@
   th {
     padding: 7px 6px;
     background: #f1f5f9;
-    color: #0f172a;
+    color: $text-dark;
     font-weight: 700;
     border-bottom: 2px solid #cbd5e1;
     text-align: left;
@@ -270,7 +324,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.12);
-  color: #0f172a;
+  color: $text-dark;
   font-size: 0.72rem;
   font-weight: 700;
 }
@@ -364,7 +418,7 @@
 
   button:disabled {
     opacity: 0.4;
-    cursor: not-allowed;
+    cursor: not-allowed !important;
     pointer-events: none;
   }
 
@@ -389,7 +443,7 @@
   font-size: 0.72rem;
   font-weight: 600;
   background: rgba(255, 255, 255, 0.8);
-  color: #0f172a;
+  color: $text-dark;
 }
 
 .pill-vert {
@@ -427,7 +481,7 @@
 
   &:disabled {
     opacity: 0.5;
-    cursor: not-allowed;
+    cursor: not-allowed !important;
   }
 }
 
@@ -483,14 +537,14 @@
   th,
   td {
     padding: 6px 8px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid $border-color;
     text-align: left;
     white-space: nowrap;
   }
 
   th {
     background: #e2e8f0;
-    color: #0f172a;
+    color: $text-dark;
   }
 }
 
@@ -532,7 +586,7 @@
   h2 {
     margin: 0 0 14px;
     font-size: 1.15rem;
-    color: #0f172a;
+    color: $text-dark;
   }
 
   label {
@@ -560,7 +614,7 @@
   padding: 12px;
   margin-top: 8px;
   font-size: 0.88rem;
-  color: #0f172a;
+  color: $text-dark;
 
   .renewal-promoter-share {
     color: #166534;
@@ -577,7 +631,7 @@
 .modal-section-title {
   margin: 14px 0 8px;
   padding-bottom: 4px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid $border-color;
   font-size: 0.82rem;
   font-weight: 700;
   text-transform: uppercase;

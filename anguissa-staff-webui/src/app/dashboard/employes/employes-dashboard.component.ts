@@ -19,7 +19,7 @@ export class EmployesDashboardComponent implements OnInit {
   private router = inject(Router);
 
   users: AppUserAdmin[] = [];
-  availableRoles: string[] = ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN', 'ROLE_PROSPECTION'];
+  availableRoles: string[] = ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_PROSPECTION'];
   searchQuery = '';
   roleFilter = 'TOUS';
 
@@ -58,7 +58,7 @@ export class EmployesDashboardComponent implements OnInit {
     this.userAdminService.getAllRoles().subscribe({
       next: (roles) => {
         if (roles && roles.length > 0) {
-          this.availableRoles = roles.map((r) => r.name);
+          this.availableRoles = Array.from(new Set(roles.map((r) => r.name)));
         }
       },
     });
@@ -76,6 +76,15 @@ export class EmployesDashboardComponent implements OnInit {
         this.showToast(err?.error?.message || 'Erreur lors du chargement des employés.', 'error');
       },
     });
+  }
+
+  get hasActiveFilter(): boolean {
+    return this.searchQuery.trim().length > 0 || this.roleFilter !== 'TOUS';
+  }
+
+  reinitialiserFiltres(): void {
+    this.searchQuery = '';
+    this.roleFilter = 'TOUS';
   }
 
   get filteredUsers(): AppUserAdmin[] {

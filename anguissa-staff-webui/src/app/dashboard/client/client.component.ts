@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { catchError, forkJoin, of } from 'rxjs';
 import * as L from 'leaflet';
 import {
   ClientAbonnementService,
@@ -74,6 +75,8 @@ interface MikrotikSyncSummary {
 }
 
 type CreateClientAvecMaterielPayload = CreateClientPayload & {
+  encaissementDirectPrestataire?: boolean;
+  partPromoteurDue?: number;
   detteMaterielle?: number | null;
   materiels?: MaterielClientPayload[];
 };
@@ -147,6 +150,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
   showNewClientModal = false;
   nouveauClientProfilOffre = '';
+  encaissementDirectPrestataire = true;
   materielPrisChezPromoteur = false;
   montantAVerserPromoteur: number | string | null = null;
   motifMaterielPromoteur = '';
@@ -513,11 +517,15 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     if (cible === 'new') {
       if (this.newClientForm.sourceType !== 'PRESTATAIRE') {
         this.newClientForm.prestataireId = null;
+        this.encaissementDirectPrestataire = false;
         this.materielPrisChezPromoteur = false;
         this.montantAVerserPromoteur = null;
         this.motifMaterielPromoteur = '';
-      } else if (!this.newClientForm.prestataireId && this.prestatairesDisponibles.length > 0) {
-        this.newClientForm.prestataireId = this.prestatairesDisponibles[0].id;
+      } else {
+        this.encaissementDirectPrestataire = true;
+        if (!this.newClientForm.prestataireId && this.prestatairesDisponibles.length > 0) {
+          this.newClientForm.prestataireId = this.prestatairesDisponibles[0].id;
+        }
       }
     } else if (cible === 'update') {
       if (this.updateClientForm.sourceType !== 'PRESTATAIRE') {
@@ -526,6 +534,50 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.updateClientForm.prestataireId = this.prestatairesDisponibles[0].id;
       }
     }
+  }
+
+  private getApercuCalculDetteNouveauClient(): {
+    montantOffre: number;
+    tauxCommission: number;
+    partPromoteurAbo: number;
+    montantMateriel: number;
+    detteTotalePromoteur: number;
+  } {
+    const estPrestataire = this.newClientForm.sourceType === 'PRESTATAIRE';
+    const profil = (this.nouveauClientProfilOffre ?? '').trim().toLowerCase();
+    const tarifMatch = this.tarifsCache.find(
+      (t) => (t.profilOffre ?? '').trim().toLowerCase() === profil
+    );
+    const montantOffre = Math.max(0, Number(tarifMatch?.montantFcfa ?? 0));
+
+    const pr = this.prestatairesDisponibles.find(
+      (p) => Number(p.id) === Number(this.newClientForm.prestataireId)
+    );
+    const tauxCommission = estPrestataire
+      ? Math.min(100, Math.max(0, Number(pr?.pourcentageCommission ?? 0)))
+      : 0;
+
+    const partPromoteurAbo =
+      estPrestataire && this.encaissementDirectPrestataire && montantOffre > 0
+        ? Math.round((montantOffre * (100 - tauxCommission)) / 100)
+        : 0;
+
+    const rawMontant =
+      typeof this.montantAVerserPromoteur === 'string'
+        ? this.montantAVerserPromoteur.replace(',', '.').trim()
+        : this.montantAVerserPromoteur;
+    const montantMateriel =
+      estPrestataire && this.materielPrisChezPromoteur && rawMontant !== '' && rawMontant !== null
+        ? Math.max(0, Number(rawMontant) || 0)
+        : 0;
+
+    return {
+      montantOffre,
+      tauxCommission,
+      partPromoteurAbo,
+      montantMateriel,
+      detteTotalePromoteur: partPromoteurAbo + montantMateriel,
+    };
   }
 
   private extraireListeClients(data: ClientsApiResponse | null | undefined): Client[] {
@@ -703,13 +755,6 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     );
   }
 
-  /**
-   * Règle métier de renouvellement (+30 jours) :
-   * - Si le client est encore actif (non suspendu et expiration > date du jour) :
-   *   nouvelle expiration = date d'expiration actuelle + 30 jours.
-   * - Sinon (client expiré ou inactif/suspendu) :
-   *   nouvelle expiration = date du jour de renouvellement + 30 jours.
-   */
   calculerNouvelleExpirationRenouvellement(
     client: Client,
     abo: Abonnement | null,
@@ -1109,30 +1154,34 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
 
     const prId = this.extrairePrestataireId(client);
     if (prId !== null) {
-      this.http.get<Record<string, unknown>>(`${environment.apiUrl}/finance/prestataires/${prId}`).subscribe({
-        next: (rawPr) => {
-          if (rawPr && typeof rawPr === 'object') {
-            const normalise = this.normaliserPrestataire(rawPr);
-            if (normalise.id > 0) {
-              const idx = this.prestatairesDisponibles.findIndex((p) => Number(p.id) === normalise.id);
-              if (idx >= 0) {
-                this.prestatairesDisponibles[idx] = {
-                  ...this.prestatairesDisponibles[idx],
-                  ...normalise,
-                };
-              } else {
-                this.prestatairesDisponibles.push(normalise);
-              }
-              if (this.renewalModal.visible) {
-                this.recalculerRepartitionRenouvellement();
+      this.http
+        .get<Record<string, unknown>>(`${environment.apiUrl}/finance/prestataires/${prId}`)
+        .subscribe({
+          next: (rawPr) => {
+            if (rawPr && typeof rawPr === 'object') {
+              const normalise = this.normaliserPrestataire(rawPr);
+              if (normalise.id > 0) {
+                const idx = this.prestatairesDisponibles.findIndex(
+                  (p) => Number(p.id) === normalise.id
+                );
+                if (idx >= 0) {
+                  this.prestatairesDisponibles[idx] = {
+                    ...this.prestatairesDisponibles[idx],
+                    ...normalise,
+                  };
+                } else {
+                  this.prestatairesDisponibles.push(normalise);
+                }
+                if (this.renewalModal.visible) {
+                  this.recalculerRepartitionRenouvellement();
+                }
               }
             }
-          }
-        },
-        error: () => {
-          // Ignore si endpoint individuel non exposé
-        },
-      });
+          },
+          error: () => {
+            // Ignore si endpoint individuel non exposé
+          },
+        });
     }
 
     const montant = this.trouverMontantOffreAbonnement(abo);
@@ -1294,8 +1343,6 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         const resObj = res as { abonnement?: Abonnement } | null;
         const aboBackend = resObj?.abonnement;
 
-        // Sécurisation contre un éventuel double +30j (60j) côté backend :
-        // si la date retournée dépasse la cible calculée de plus de 24h, on force la persistance de nouvelleExpirationIso.
         const backendExpMs = aboBackend?.expiration ? new Date(aboBackend.expiration).getTime() : NaN;
         const cibleExpMs = new Date(nouvelleExpirationIso).getTime();
         const depassementExcessif =
@@ -1433,8 +1480,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   ouvrirNouveauClient(): void {
     this.chargerProfilsOffres();
     this.chargerPrestatairesActifs();
+    this.chargerTarifsCache();
     this.fermerSelecteurCarte();
     this.nouveauClientProfilOffre = this.offresDisponibles[0] ?? '';
+    this.encaissementDirectPrestataire = true;
     this.materielPrisChezPromoteur = false;
     this.montantAVerserPromoteur = null;
     this.motifMaterielPromoteur = '';
@@ -1496,7 +1545,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       (!montantMateriel || Number.isNaN(montantMateriel) || montantMateriel <= 0)
     ) {
       this.afficherToast(
-        'Veuillez renseigner un montant à verser au promoteur strictement positif.',
+        'Veuillez renseigner un montant matériel strictement positif.',
         'error'
       );
       return;
@@ -1505,9 +1554,9 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const aDuMateriel =
       estPrestataire && this.materielPrisChezPromoteur && montantMateriel > 0;
     const nomClient = `${prenom} ${nom}`.trim();
+    const profilSelectionne = this.nouveauClientProfilOffre?.trim() || undefined;
     const designationMateriel =
-      this.motifMaterielPromoteur.trim() ||
-      `Matériel installation (${this.nouveauClientProfilOffre?.trim() || 'Offre'}) - ${nomClient}`;
+      this.motifMaterielPromoteur.trim() || `Modem (${nomClient})`;
 
     const materielsPayload: MaterielClientPayload[] = aDuMateriel
       ? [
@@ -1519,6 +1568,14 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       ]
       : [];
 
+    const apercuDette = this.getApercuCalculDetteNouveauClient();
+    const partPromoteurAbonnement = apercuDette.partPromoteurAbo;
+    const partPrestataireAbonnement =
+      estPrestataire && apercuDette.montantOffre > 0
+        ? Math.max(0, apercuDette.montantOffre - partPromoteurAbonnement)
+        : 0;
+    const detteTotalePromoteur = apercuDette.detteTotalePromoteur;
+
     const payload: CreateClientAvecMaterielPayload = {
       ...this.newClientForm,
       nom,
@@ -1529,8 +1586,10 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       positionGps: this.newClientForm.positionGps?.trim() || '',
       sourceType: estPrestataire ? 'PRESTATAIRE' : 'PROMOTEUR',
       prestataireId: estPrestataire ? this.newClientForm.prestataireId : null,
-      profilOffre: this.nouveauClientProfilOffre?.trim() || undefined,
-      detteMaterielle: aDuMateriel ? Math.abs(montantMateriel) : null,
+      profilOffre: profilSelectionne,
+      encaissementDirectPrestataire: estPrestataire && this.encaissementDirectPrestataire,
+      partPromoteurDue: partPromoteurAbonnement,
+      detteMaterielle: detteTotalePromoteur > 0 ? detteTotalePromoteur : null,
       materiels: materielsPayload,
     };
 
@@ -1540,73 +1599,103 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
         this.afficherToast('Client créé avec succès.', 'success');
         this.chargerClients(true);
 
-        if (aDuMateriel && payload.prestataireId) {
-          const moisCourant = new Date().toISOString().slice(0, 7);
-          const prSelectionne = this.prestatairesDisponibles.find(
-            (p) => p.id === payload.prestataireId
-          );
-          const createdObj = (createdResponse ?? {}) as { id?: number };
-          const motifFinal =
-            this.motifMaterielPromoteur.trim() ||
-            `Rappel recouvrement matériel (${payload.profilOffre || 'Offre'}) - Client ${nomClient}`;
+        const moisCourant = new Date().toISOString().slice(0, 7);
+        const prSelectionne = this.prestatairesDisponibles.find(
+          (p) => Number(p.id) === Number(payload.prestataireId)
+        );
+        const createdObj = (createdResponse ?? {}) as { id?: number };
+        const nomPrestataire = prSelectionne?.nom ?? `Prestataire #${payload.prestataireId}`;
+        const dateNowIso = new Date().toISOString();
 
-          this.http
-            .post(`${environment.apiUrl}/finance/transits`, {
-              moisComptable: moisCourant,
-              prestataireId: payload.prestataireId,
-              prestataireNom: prSelectionne?.nom ?? `Prestataire #${payload.prestataireId}`,
-              typeMouvement: 'AJUSTEMENT_BAISSE',
-              montant: -Math.abs(montantMateriel),
-              motif: motifFinal,
-              auteur: 'Staff / Admin',
-              dateOperation: new Date().toISOString(),
-            })
-            .subscribe({
-              next: () => {
-                this.financeEventService.notifyClientCreated({
-                  sourceType: payload.sourceType,
-                  prestataireId: payload.prestataireId,
-                  detteMaterielle: payload.detteMaterielle,
-                  materiels: payload.materiels,
-                });
-              },
-              error: () => {
-                this.http
-                  .post(`${environment.apiUrl}/finance/materiels`, {
-                    clientId: createdObj.id ?? null,
-                    prestataireId: payload.prestataireId,
-                    moisComptable: moisCourant,
-                    designation: designationMateriel,
-                    quantite: 1,
-                    prixUnitaireFcfa: Math.abs(montantMateriel),
-                  })
-                  .subscribe({
-                    next: () => {
-                      this.financeEventService.notifyClientCreated({
-                        sourceType: payload.sourceType,
-                        prestataireId: payload.prestataireId,
-                        detteMaterielle: payload.detteMaterielle,
-                        materiels: payload.materiels,
-                      });
-                    },
-                    error: () => {
-                      this.financeEventService.notifyClientCreated({
-                        sourceType: payload.sourceType,
-                        prestataireId: payload.prestataireId,
-                        detteMaterielle: payload.detteMaterielle,
-                        materiels: payload.materiels,
-                      });
-                    },
-                  });
-              },
-            });
-        } else {
+        const finaliserNotifications = () => {
           this.financeEventService.notifyClientCreated({
             sourceType: payload.sourceType,
             prestataireId: payload.prestataireId,
-            detteMaterielle: null,
-            materiels: [],
+            detteMaterielle: payload.detteMaterielle,
+            materiels: payload.materiels,
           });
+          this.notifierFinanceRefresh();
+          this.notifierMaterielRefresh();
+        };
+
+        if (estPrestataire && payload.prestataireId) {
+          const requetesPersistance = [];
+
+          if (aDuMateriel) {
+            requetesPersistance.push(
+              this.http
+                .post(`${environment.apiUrl}/finance/materiels`, {
+                  clientId: createdObj.id ?? null,
+                  prestataireId: payload.prestataireId,
+                  prestataireNom: nomPrestataire,
+                  beneficiaireNom: 'Promoteur',
+                  moisComptable: moisCourant,
+                  designation: designationMateriel,
+                  quantite: 1,
+                  prixUnitaireFcfa: Math.abs(montantMateriel),
+                  totalFcfa: Math.abs(montantMateriel),
+                  rembourse: false,
+                  datePrise: dateNowIso,
+                })
+                .pipe(catchError(() => of(null)))
+            );
+
+            requetesPersistance.push(
+              this.http
+                .post(`${environment.apiUrl}/finance/transits`, {
+                  moisComptable: moisCourant,
+                  prestataireId: payload.prestataireId,
+                  prestataireNom: nomPrestataire,
+                  beneficiaireNom: 'Promoteur',
+                  clientNom: nomClient,
+                  profilOffre: designationMateriel,
+                  typeMouvement: 'DETTE_MATERIEL',
+                  origineLibelle: 'Matériel pris chez le promoteur',
+                  montant: Math.abs(montantMateriel),
+                  montantBrutFcfa: Math.abs(montantMateriel),
+                  partPromoteurFcfa: Math.abs(montantMateriel),
+                  partPrestataireFcfa: -Math.abs(montantMateriel),
+                  motif: `Dette matériel (${designationMateriel}) — Client ${nomClient}`,
+                  auteur: 'Staff / Admin',
+                  dateOperation: dateNowIso,
+                })
+                .pipe(catchError(() => of(null)))
+            );
+          }
+
+          if (partPromoteurAbonnement > 0) {
+            requetesPersistance.push(
+              this.http
+                .post(`${environment.apiUrl}/finance/transits`, {
+                  moisComptable: moisCourant,
+                  prestataireId: payload.prestataireId,
+                  prestataireNom: nomPrestataire,
+                  beneficiaireNom: 'Promoteur',
+                  clientNom: nomClient,
+                  profilOffre: profilSelectionne || 'Abonnement',
+                  typeMouvement: 'DETTE_PART_PROMOTEUR',
+                  origineLibelle: 'Création client partenaire (Encaissement prestataire)',
+                  montant: partPromoteurAbonnement,
+                  montantBrutFcfa: apercuDette.montantOffre,
+                  partPromoteurFcfa: partPromoteurAbonnement,
+                  partPrestataireFcfa: partPrestataireAbonnement,
+                  motif: `Part promoteur (${100 - apercuDette.tauxCommission}% de ${apercuDette.montantOffre} FCFA) — Client ${nomClient}`,
+                  auteur: 'Staff / Admin',
+                  dateOperation: dateNowIso,
+                })
+                .pipe(catchError(() => of(null)))
+            );
+          }
+
+          if (requetesPersistance.length > 0) {
+            forkJoin(requetesPersistance).subscribe(() => {
+              finaliserNotifications();
+            });
+          } else {
+            finaliserNotifications();
+          }
+        } else {
+          finaliserNotifications();
         }
       },
       error: (err) => {
@@ -1990,6 +2079,7 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
     const offsetMs = date.getTimezoneOffset() * 60000;
     return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
   }
+
   trackByClientId(_index: number, client: any): number | string {
     return client?.id ?? _index;
   }
@@ -1997,6 +2087,21 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
   trackByAbonnementId(_index: number, abo: any): number | string {
     return abo?.id ?? _index;
   }
+  get hasActiveFilter(): boolean {
+    return (
+      this.searchQuery.trim().length > 0 ||
+      this.filtreStatut !== 'TOUS' ||
+      this.triJoursRestants !== 'AUCUN'
+    );
+  }
+
+  reinitialiserFiltres(): void {
+    this.searchQuery = '';
+    this.filtreStatut = 'TOUS';
+    this.triJoursRestants = 'AUCUN';
+    this.appliquerFiltres();
+  }
+
   private fromDateTimeLocalValue(localStr: string): string | null {
     if (!localStr || !localStr.trim()) {
       return null;

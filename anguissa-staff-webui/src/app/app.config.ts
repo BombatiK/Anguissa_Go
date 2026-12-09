@@ -8,7 +8,6 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
     provideRouter(routes),
-    // Configuration d'HttpClient avec l'intercepteur JWT
     provideHttpClient(
       withInterceptors([jwtInterceptor])
     ),
