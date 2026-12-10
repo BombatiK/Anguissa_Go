@@ -57,8 +57,6 @@ export class LoginComponent implements OnInit {
     this.authService.login(username, password).subscribe({
       next: (userProfile) => {
         this.isLoading = false;
-        console.log('Profil reçu du backend :', userProfile);
-        console.log('Rôles reçus :', userProfile.roles);
 
         const hasProspectionRole = userProfile.roles?.some(
           (role) => role.name === 'ROLE_PROSPECTION'

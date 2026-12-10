@@ -1,18 +1,22 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 
-import { ProspectComponent } from './prospect.component';
+import { ClientProspectionComponent } from './prospect.component';
 
-describe('ProspectComponent', () => {
-  let component: ProspectComponent;
-  let fixture: ComponentFixture<ProspectComponent>;
+describe('ClientProspectionComponent', () => {
+  let component: ClientProspectionComponent;
+  let fixture: ComponentFixture<ClientProspectionComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [ProspectComponent]
+      imports: [ClientProspectionComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])]
     })
     .compileComponents();
 
-    fixture = TestBed.createComponent(ProspectComponent);
+    fixture = TestBed.createComponent(ClientProspectionComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });

@@ -3,6 +3,7 @@ package com.anguissago.staffapi.health;
 import com.anguissago.staffapi.config.SecurityConfiguration;
 import com.anguissago.staffapi.repository.UserRepository;
 import com.anguissago.staffapi.security.JwtUtils;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -23,6 +24,9 @@ class HealthControllerTest {
 
     @MockBean
     private JwtUtils jwtUtils;
+
+    @MockBean
+    private UserDetailsService userDetailsService;
 
     @Autowired
     private MockMvc mockMvc;

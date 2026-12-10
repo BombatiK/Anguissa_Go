@@ -1,5 +1,6 @@
 package com.anguissago.staffapi.service;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -103,25 +104,40 @@ public class MikroTikService {
                 throw new RuntimeException("HTTP " + status + " sur " + url + " : " + body);
             }
 
-            if (body.isBlank()) {
-                return List.of();
-            }
-
-            JsonNode root = objectMapper.readTree(body);
-            List<MikrotikHotspotUser> users = new ArrayList<>();
-
-            if (root.isArray()) {
-                for (JsonNode item : root) {
-                    users.add(mapHotspotUserNode(item));
-                }
-            } else if (root.isObject()) {
-                users.add(mapHotspotUserNode(root));
-            }
-
-            return users;
+            return parseHotspotUsersBody(body);
         } catch (Exception e) {
             throw new RuntimeException("Erreur de récupération des utilisateurs Hotspot MikroTik : " + e.getMessage(), e);
         }
+    }
+
+    List<MikrotikHotspotUser> parseHotspotUsersBody(String body) throws IOException {
+        if (body == null || body.isBlank()) {
+            throw new IllegalArgumentException("Réponse MikroTik vide.");
+        }
+
+        JsonNode root = objectMapper.readTree(body);
+        List<MikrotikHotspotUser> users = new ArrayList<>();
+        if (root.isArray()) {
+            for (JsonNode item : root) {
+                users.add(parseHotspotUserNode(item));
+            }
+        } else if (root.isObject()) {
+            users.add(parseHotspotUserNode(root));
+        } else {
+            throw new IllegalArgumentException("Format de réponse MikroTik inattendu.");
+        }
+        return users;
+    }
+
+    private MikrotikHotspotUser parseHotspotUserNode(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            throw new IllegalArgumentException("Entrée utilisateur MikroTik invalide.");
+        }
+        MikrotikHotspotUser user = mapHotspotUserNode(node);
+        if (user.id() == null && user.name() == null && user.macAddress() == null) {
+            throw new IllegalArgumentException("Utilisateur MikroTik sans identifiant.");
+        }
+        return user;
     }
 
     private MikrotikHotspotUser mapHotspotUserNode(JsonNode node) {

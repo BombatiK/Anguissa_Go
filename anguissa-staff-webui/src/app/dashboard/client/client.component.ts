@@ -666,6 +666,13 @@ export class ClientDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const confirmed = confirm(
+      'La synchronisation supprimera de la base les clients absents de MikroTik. Continuer ?'
+    );
+    if (!confirmed) {
+      return;
+    }
+
     this.updatingMikrotik = true;
     this.errorMessage = '';
 

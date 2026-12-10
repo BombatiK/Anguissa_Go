@@ -62,7 +62,6 @@ export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
       if (error instanceof HttpErrorResponse) {
         const isBackendCut =
           error.status === 0 ||
-          error.status === 502 ||
           error.status === 503 ||
           error.status === 504;
 

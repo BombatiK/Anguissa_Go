@@ -3,6 +3,8 @@ package com.anguissago.staffapi.controller;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -18,12 +20,14 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +35,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -71,6 +76,9 @@ public class ClientController {
     private final PrestataireRepository prestataireRepository;
     private final MikroTikService mikroTikService;
     private final WahaNotificationService wahaNotificationService;
+
+    @Value("${mikrotik.sync.secret:}")
+    private String mikrotikSyncSecret;
 
     @Autowired(required = false)
     private ApplicationContext applicationContext;
@@ -302,7 +310,7 @@ public class ClientController {
         try {
             List<MikrotikHotspotUser> users = mikroTikService.getAllHotspotUsers();
             if (users == null) {
-                users = List.of();
+                throw new IllegalStateException("La réponse MikroTik ne contient pas la liste des utilisateurs.");
             }
 
             List<PreservedClientMeta> preservedMetas = new ArrayList<>();
@@ -340,6 +348,7 @@ public class ClientController {
             summary.put("unchanged", resultCounts.get("skipped"));
             return ResponseEntity.ok(summary);
         } catch (Exception e) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
                     "message", "Erreur lors de l'import complet depuis MikroTik.",
                     "error", e.getMessage()));
@@ -353,7 +362,7 @@ public class ClientController {
         try {
             List<MikrotikHotspotUser> users = mikroTikService.getAllHotspotUsers();
             if (users == null) {
-                users = List.of();
+                throw new IllegalStateException("La réponse MikroTik ne contient pas la liste des utilisateurs.");
             }
 
             Set<String> activeMikrotikIds = new HashSet<>();
@@ -426,6 +435,7 @@ public class ClientController {
             summary.put("deleted", deletedCount);
             return ResponseEntity.ok(summary);
         } catch (Exception e) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
                     "message", "Erreur lors de la synchronisation globale avec MikroTik.",
                     "error", e.getMessage()));
@@ -832,7 +842,18 @@ public class ClientController {
 
     @PostMapping("/sync-login")
     @Transactional
-    public ResponseEntity<?> syncFromMikroTikLogin(@RequestBody MikroTikLoginSyncRequest req) {
+    public ResponseEntity<?> syncFromMikroTikLogin(
+            @RequestBody MikroTikLoginSyncRequest req,
+            @RequestHeader(name = "X-Mikrotik-Sync-Secret", required = false) String providedSecret) {
+        if (mikrotikSyncSecret == null || mikrotikSyncSecret.isBlank()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("message", "La synchronisation MikroTik n'est pas configurée."));
+        }
+        if (!isValidMikrotikSyncSecret(mikrotikSyncSecret, providedSecret)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Authentification MikroTik invalide."));
+        }
+
         String cleanMac = (req.getMacAdresse() != null && !req.getMacAdresse().isBlank())
                 ? truncate(req.getMacAdresse().trim().toUpperCase(), 30)
                 : null;
@@ -925,6 +946,15 @@ public class ClientController {
             savedFallback.getAbonnements().size();
             return ResponseEntity.status(HttpStatus.CREATED).body(savedFallback);
         }
+    }
+
+    static boolean isValidMikrotikSyncSecret(String expectedSecret, String providedSecret) {
+        if (expectedSecret == null || expectedSecret.isBlank() || providedSecret == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                expectedSecret.trim().getBytes(StandardCharsets.UTF_8),
+                providedSecret.getBytes(StandardCharsets.UTF_8));
     }
 
     @PutMapping("/{id}")

@@ -3,10 +3,12 @@ package com.anguissago.staffapi.controller;
 import java.util.HashSet;
 import java.util.Set;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -94,7 +96,8 @@ public class AuthController {
         }
 
         Set<RoleEntity> roles = new HashSet<>();
-        if (requestedRoles.isEmpty()) {
+        boolean mayAssignRoles = hasAuthority("ROLE_ADMIN") || hasAuthority("ROLE_SUPER_ADMIN");
+        if (requestedRoles.isEmpty() || !mayAssignRoles) {
             RoleEntity defaultRole = roleRepository.findByName(ERole.ROLE_USER)
                     .orElseThrow(() -> new RuntimeException("Erreur : Rôle par défaut introuvable."));
             roles.add(defaultRole);
@@ -104,6 +107,9 @@ public class AuthController {
                     continue;
                 }
                 ERole eRole = resolveERole(rawRole);
+                if (eRole == ERole.ROLE_SUPER_ADMIN && !hasAuthority("ROLE_SUPER_ADMIN")) {
+                    throw new AccessDeniedException("Seul un super administrateur peut attribuer ce rôle.");
+                }
                 RoleEntity roleEntity = roleRepository.findByName(eRole)
                         .orElseThrow(() -> new RuntimeException("Erreur : Rôle introuvable en base -> " + eRole.name()));
                 roles.add(roleEntity);
@@ -114,6 +120,15 @@ public class AuthController {
         userRepository.save(user);
 
         return ResponseEntity.ok("Utilisateur enregistré avec succès !");
+    }
+
+    private boolean hasAuthority(String authority) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null
+                && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                        .map(GrantedAuthority::getAuthority)
+                        .anyMatch(authority::equals);
     }
 
     private ERole resolveERole(String rawRole) {
