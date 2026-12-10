@@ -1,0 +1,203 @@
+<div class="notif-container" (click)="fermerDropdown()">
+  <div class="toast-banner" *ngIf="toastMessage" [ngClass]="toastType">
+    <span>{{ toastMessage }}</span>
+    <button type="button" class="toast-close" (click)="toastMessage = ''">×</button>
+  </div>
+
+  <header class="notif-header">
+    <div class="brand-block">
+      <a (click)="retourDashboard()" class="logo-link" title="Retour au tableau de bord">
+        <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="nav-logo" />
+      </a>
+      <div>
+        <h1>Notifications WhatsApp (WAHA)</h1>
+        <p class="subtitle">Envoi ciblé à un client ou message collectif à tous les clients</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loadingClients || sending"
+        (click)="chargerDestinatairesLegers()"
+      >
+        {{ loadingClients ? 'Chargement...' : 'Rafraîchir clients' }}
+      </button>
+      <button type="button" class="btn btn-secondary" (click)="retourDashboard()">
+        Tableau de bord
+      </button>
+    </div>
+  </header>
+
+  <main class="notif-grid">
+    <section class="card">
+      <h2>1. Destinataires</h2>
+
+      <div class="mode-switch">
+        <button
+          type="button"
+          class="mode-btn"
+          [class.active]="modeEnvoi === 'INDIVIDUEL'"
+          [disabled]="sending"
+          (click)="changerModeEnvoi('INDIVIDUEL')"
+        >
+          Un client
+        </button>
+        <button
+          type="button"
+          class="mode-btn"
+          [class.active]="modeEnvoi === 'COLLECTIF'"
+          [disabled]="sending"
+          (click)="changerModeEnvoi('COLLECTIF')"
+        >
+          Tous les clients ({{ destinataires.length }})
+        </button>
+      </div>
+
+      <div *ngIf="modeEnvoi === 'INDIVIDUEL'" class="dropdown-picker" (click)="$event.stopPropagation()">
+        <label class="field-label">Rechercher et sélectionner un client *</label>
+
+        <button
+          type="button"
+          class="dropdown-trigger"
+          [disabled]="loadingClients || sending"
+          (click)="toggleDropdown()"
+        >
+          <span *ngIf="selectedClient; else placeholderClient">
+            <strong>{{ selectedClient.nomComplet }}</strong> — {{ selectedClient.telephone }}
+          </span>
+          <ng-template #placeholderClient>
+            <span class="placeholder-text">
+              {{ loadingClients ? 'Chargement des clients...' : 'Cliquer pour ouvrir la liste des clients' }}
+            </span>
+          </ng-template>
+          <span class="caret">{{ dropdownOpen ? '▲' : '▼' }}</span>
+        </button>
+
+        <div class="dropdown-panel" *ngIf="dropdownOpen">
+          <input
+            type="text"
+            class="dropdown-search"
+            [(ngModel)]="searchClientQuery"
+            name="searchClientQuery"
+            placeholder="Filtrer par nom, téléphone, MAC ou offre..."
+          />
+
+          <div class="dropdown-table-wrap">
+            <table class="mini-client-table">
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Téléphone</th>
+                  <th>Offre</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  *ngFor="let client of filteredDestinataires"
+                  class="selectable-row"
+                  [class.selected]="selectedClient?.telephone === client.telephone"
+                  (click)="selectionnerClient(client)"
+                >
+                  <td><strong>{{ client.nomComplet }}</strong></td>
+                  <td><code>{{ client.telephone }}</code></td>
+                  <td><small>{{ client.profilOffre || '—' }}</small></td>
+                </tr>
+                <tr *ngIf="filteredDestinataires.length === 0">
+                  <td colspan="3" class="empty-cell">Aucun client correspondant.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="target-summary">
+        <span class="summary-label">Cible active :</span>
+        <strong *ngIf="modeEnvoi === 'COLLECTIF'">
+          Collectif — {{ destinataires.length }} client(s)
+        </strong>
+        <strong *ngIf="modeEnvoi === 'INDIVIDUEL'">
+          {{ selectedClient ? selectedClient.nomComplet + ' (' + selectedClient.telephone + ')' : 'Aucun client sélectionné' }}
+        </strong>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Rédaction du message</h2>
+
+      <form (ngSubmit)="envoyerNotification()" class="composer-form">
+        <label class="field-label">
+          Titre
+          <input
+            type="text"
+            class="text-input"
+            [(ngModel)]="titre"
+            name="titre"
+            maxlength="120"
+            [disabled]="sending"
+            placeholder="Optionnel — ex: Maintenance réseau ou Rappel renouvellement"
+          />
+        </label>
+
+        <label class="field-label">
+          Message *
+          <textarea
+            class="message-textarea"
+            [(ngModel)]="message"
+            name="message"
+            rows="6"
+            required
+            [disabled]="sending"
+            placeholder="Saisissez votre message ici..."
+          ></textarea>
+        </label>
+
+        <div class="preview-box">
+          <div class="preview-header">Aperçu WhatsApp</div>
+          <pre class="preview-body">{{ appercuMessageFinal }}</pre>
+        </div>
+
+        <div class="progress-box" *ngIf="sending || progressionEnvoi.total > 0">
+          Progression : {{ progressionEnvoi.envoyes }} / {{ progressionEnvoi.total }} envoyé(s)
+          <span *ngIf="progressionEnvoi.echecs > 0" class="error-count">
+            — {{ progressionEnvoi.echecs }} échec(s)
+          </span>
+        </div>
+        <div class="alert-error" *ngIf="erreursBackend.length > 0">
+          <strong>Détails des erreurs backend :</strong>
+          <ul class="error-detail-list">
+            <li *ngFor="let item of erreursBackend">
+              <strong>{{ item.nomComplet }}</strong> ({{ item.telephone }}) : {{ item.raison }}
+            </li>
+          </ul>
+        </div>
+
+        <div class="form-actions">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="sending"
+            (click)="reinitialiserFormulaire()"
+          >
+            Effacer
+          </button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            [disabled]="sending || !message.trim() || destinatairesCibles.length === 0"
+          >
+            {{
+              sending
+                ? 'Envoi en cours...'
+                : modeEnvoi === 'COLLECTIF'
+                  ? 'Envoyer à tous (' + destinataires.length + ')'
+                  : 'Envoyer au client'
+            }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>

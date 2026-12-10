@@ -200,7 +200,9 @@ export class AdminDashboardComponent implements OnInit {
   ouvrirEtatMensuel(): void {
     this.router.navigate(['/finance/etat-mensuel'], { queryParams: { vue: 'etat-mensuel' } });
   }
-
+  ouvrirNotifications(): void {
+    this.router.navigate(['/notification']);
+  }
   ouvrirProspection(): void {
     this.router.navigate(['/prospection']);
   }
@@ -232,12 +234,12 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   get isSuperAdmin(): boolean {
-  return this.currentUser?.roles.some((role) => role.name === 'ROLE_SUPER_ADMIN') ?? false;
-}
+    return this.currentUser?.roles.some((role) => role.name === 'ROLE_SUPER_ADMIN') ?? false;
+  }
 
-ouvrirDashboardEmployes(): void {
-  this.router.navigate(['/super-admin/employes']);
-}
+  ouvrirDashboardEmployes(): void {
+    this.router.navigate(['/super-admin/employes']);
+  }
 
   // Méthode appelée lors du clic sur un en-tête de colonne pour trier
   sort(column: string): void {

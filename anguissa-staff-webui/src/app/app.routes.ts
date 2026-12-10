@@ -42,6 +42,13 @@ export const routes: Routes = [
     data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] },
   },
   {
+    path: 'notification',
+    loadComponent: () =>
+      import('./dashboard/notification/notification.component').then((m) => m.NotificationComponent),
+    canActivate: [authGuard, prospectionOnlyGuard],
+    data: { roles: ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] },
+  },
+  {
     path: 'staff/dashboard',
     loadComponent: () =>
       import('./dashboard/staff-dashboard/staff-dashboard.component').then(

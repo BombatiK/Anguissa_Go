@@ -36,6 +36,7 @@
       <div class="quick-actions">
         <button type="button" class="btn-action primary" (click)="ouvrirEtatMensuel()">Finance</button>
         <button type="button" class="btn-action secondary" (click)="ouvrirProspection()">Prospection</button>
+        <button type="button" class="btn-action secondary" (click)="ouvrirNotifications()">Notifications</button>
         <button *ngIf="isSuperAdmin" type="button" (click)="onRegister()" class="btn-action secondary">Register</button>
         <button type="button" (click)="onManageClients()" class="btn-action secondary">
           {{ showClientDashboard ? 'Retour Vue Réseau' : 'Gérer les Clients' }}
