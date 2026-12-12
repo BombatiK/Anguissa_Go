@@ -1,6 +1,6 @@
 <div class="login-container">
   <div class="login-card">
-    
+
     <!-- En-tête avec Logo Anguissa Go -->
     <div class="logo-wrapper">
       <img src="/images/logo-anguissa-go.png" alt="Anguissa Go Logo" class="app-logo">
@@ -33,14 +33,14 @@
 
     <!-- Formulaire de Connexion -->
     <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" class="login-form">
-      
+
       <div class="form-group">
         <label for="username">Nom d'utilisateur</label>
         <div class="input-wrapper">
-          <input 
-            type="text" 
-            id="username" 
-            formControlName="username" 
+          <input
+            type="text"
+            id="username"
+            formControlName="username"
             placeholder="Entrez votre identifiant"
             [class.invalid]="loginForm.get('username')?.touched && loginForm.get('username')?.invalid"
           />
@@ -53,10 +53,10 @@
       <div class="form-group">
         <label for="password">Mot de passe</label>
         <div class="input-wrapper">
-          <input 
-            type="password" 
-            id="password" 
-            formControlName="password" 
+          <input
+            type="password"
+            id="password"
+            formControlName="password"
             placeholder="••••••••"
             [class.invalid]="loginForm.get('password')?.touched && loginForm.get('password')?.invalid"
           />
