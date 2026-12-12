@@ -95,6 +95,7 @@
                 <filtering>false</filtering>
                 <excludes>
                     <exclude>application-local.properties</exclude>
+                    <exclude>application.properties</exclude>
                 </excludes>
             </resource>
         </resources>
